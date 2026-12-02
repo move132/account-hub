@@ -5,6 +5,8 @@ services:
       dockerfile: Dockerfile
     image: account-hub:local
     restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
     ports:
       - "8500:8500"
     volumes:
