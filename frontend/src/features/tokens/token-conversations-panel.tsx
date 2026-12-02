@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw.mjs";
-import { Badge, Button, Card, EmptyState, Spinner, cn } from "../../components/ui";
+import { Badge, Button, Card, EmptyState, Markdown, Spinner, cn } from "../../components/ui";
 import { api, errorMessage } from "../../lib/api";
 import { contentPath, mergeContentItems, type ConversationDetail, type ConversationPage, type ConversationSummary } from "./content-types";
 import { TokenContentImage, TokenContentImagePreview } from "./token-content-image";
@@ -103,7 +103,7 @@ function ConversationMessages({ tokenId, summary, onPreviewChange }: { tokenId: 
       {loading ? <div className="grid min-h-48 place-items-center"><Spinner label="加载聊天内容" /></div> : error ? <div role="alert" className="grid gap-3 text-sm text-app-danger"><p className="break-words">{error}</p><Button onClick={() => setRetry((value) => value + 1)}>重试聊天内容</Button></div> : detail?.messages.length ? detail.messages.map((message) => <article key={message.id} className={cn("flex", message.role === "user" ? "justify-end" : "justify-start")}>
         <div className={cn("max-w-[95%] rounded-lg border border-app-border p-3 sm:max-w-[90%]", message.role === "user" ? "bg-app-primary/10" : "bg-app-muted")}>
           <div className="mb-2 flex flex-wrap items-center gap-2"><Badge>{roles[message.role] || message.author || message.role}</Badge><span className="text-xs text-app-subtle">{formatTime(message.create_time)}</span></div>
-          {message.content && !(message.content === "[图片]" && message.assets.length > 0) ? <p className="whitespace-pre-wrap break-words text-sm leading-6 [overflow-wrap:anywhere]">{message.content}</p> : null}
+          {message.content && !(message.content === "[图片]" && message.assets.length > 0) ? <Markdown>{message.content}</Markdown> : null}
           {message.assets.length > 0 ? <div className="mt-3 flex flex-wrap gap-2">{message.assets.map((asset) => <TokenContentImage key={asset.file_id} tokenId={tokenId} fileId={asset.file_id} onPreview={() => openPreview(asset.file_id)} />)}</div> : null}
         </div>
       </article>) : <EmptyState title="暂无可展示的聊天内容" />}
