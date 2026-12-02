@@ -43,13 +43,38 @@ func TestClientCheckAndRefresh(t *testing.T) {
 	}
 	upstreamClient := upstream.NewBrowserClient(settingRepository, time.Second, 0)
 	defer upstreamClient.CloseIdleConnections()
-	client := NewClientWithBases(upstreamClient, server.URL, server.URL)
+	client := NewClientWithBase(upstreamClient, server.URL)
 	profile, err := client.Check(ctx, "access-secret")
 	if err != nil || profile.Email != "user@example.com" {
 		t.Fatalf("Check: %+v err=%v", profile, err)
 	}
 	refreshed, err := client.Refresh(ctx, "old-session")
 	if err != nil || refreshed.AccessToken != "access-secret" || refreshed.SessionToken != "new-session" {
+		t.Fatalf("Refresh: %+v err=%v", refreshed, err)
+	}
+}
+
+func TestClientRefreshPrefersBodySessionToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "__Secure-next-auth.session-token", Value: "cookie-session"})
+		_, _ = w.Write([]byte(`{"accessToken":"access-secret","expires":"2030-01-01T00:00:00Z","sessionToken":"body-session"}`))
+	}))
+	defer server.Close()
+	ctx := context.Background()
+	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	settingRepository := settings.NewRepository(db)
+	if err := settingRepository.EnsureDefaults(ctx); err != nil {
+		t.Fatal(err)
+	}
+	upstreamClient := upstream.NewBrowserClient(settingRepository, time.Second, 0)
+	defer upstreamClient.CloseIdleConnections()
+	client := NewClientWithBase(upstreamClient, server.URL)
+	refreshed, err := client.Refresh(ctx, "old-session")
+	if err != nil || refreshed.SessionToken != "body-session" {
 		t.Fatalf("Refresh: %+v err=%v", refreshed, err)
 	}
 }
@@ -69,7 +94,7 @@ func TestClientRejectsMalformedProfile(t *testing.T) {
 	}
 	upstreamClient := upstream.NewBrowserClient(settingRepository, time.Second, 0)
 	defer upstreamClient.CloseIdleConnections()
-	client := NewClientWithBases(upstreamClient, server.URL, server.URL)
+	client := NewClientWithBase(upstreamClient, server.URL)
 	if _, err := client.Check(ctx, "access-secret"); upstream.Code(err) != upstream.InvalidResponse {
 		t.Fatalf("code=%s err=%v", upstream.Code(err), err)
 	}

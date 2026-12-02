@@ -61,7 +61,7 @@ func TestRefreshFailureIdentifiesUpstreamStage(t *testing.T) {
 			repository := NewRepository(db)
 			upstreamClient := upstream.NewBrowserClient(settingRepository, time.Second, 0)
 			defer upstreamClient.CloseIdleConnections()
-			client := NewClientWithBases(upstreamClient, server.URL, server.URL)
+			client := NewClientWithBase(upstreamClient, server.URL)
 			service := NewService(repository, client, settingRepository)
 			created, err := service.Create(ctx, CreateInput{AccessToken: "private-old-access", SessionToken: "private-session"})
 			if err != nil {
