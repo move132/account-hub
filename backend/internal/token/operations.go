@@ -99,6 +99,19 @@ func operationKey(ctx context.Context) string {
 	return key
 }
 
+type autoRefreshContext struct{}
+
+func WithAutoRefresh(ctx context.Context) context.Context {
+	return context.WithValue(ctx, autoRefreshContext{}, true)
+}
+
+func refreshTrigger(ctx context.Context) string {
+	if auto, _ := ctx.Value(autoRefreshContext{}).(bool); auto {
+		return "自动"
+	}
+	return "手动"
+}
+
 func (r *Repository) operationCompleted(ctx context.Context, id, operation string) (bool, error) {
 	key := operationKey(ctx)
 	if key == "" {

@@ -29,15 +29,14 @@ type UpstreamClient interface {
 type Client struct {
 	http        *upstream.Client
 	chatGPTBase string
-	soraBase    string
 }
 
 func NewClient(client *upstream.Client) *Client {
-	return &Client{http: client, chatGPTBase: "https://chatgpt.com", soraBase: "https://sora.chatgpt.com"}
+	return &Client{http: client, chatGPTBase: "https://chatgpt.com"}
 }
 
-func NewClientWithBases(client *upstream.Client, chatGPTBase, soraBase string) *Client {
-	return &Client{http: client, chatGPTBase: strings.TrimRight(chatGPTBase, "/"), soraBase: strings.TrimRight(soraBase, "/")}
+func NewClientWithBase(client *upstream.Client, chatGPTBase string) *Client {
+	return &Client{http: client, chatGPTBase: strings.TrimRight(chatGPTBase, "/")}
 }
 
 func (c *Client) Check(ctx context.Context, accessToken string) (Profile, error) {
@@ -65,7 +64,7 @@ func (c *Client) Check(ctx context.Context, accessToken string) (Profile, error)
 
 func (c *Client) Refresh(ctx context.Context, sessionToken string) (RefreshResult, error) {
 	response, err := c.http.Do(ctx, func() (*http.Request, error) {
-		request, err := http.NewRequest(http.MethodGet, c.soraBase+"/api/auth/session", nil)
+		request, err := http.NewRequest(http.MethodGet, c.chatGPTBase+"/api/auth/session", nil)
 		if err == nil {
 			request.Header.Set("Cookie", "__Secure-next-auth.session-token="+sessionToken)
 			request.Header.Set("Accept", "application/json")
@@ -77,13 +76,17 @@ func (c *Client) Refresh(ctx context.Context, sessionToken string) (RefreshResul
 	}
 	defer response.Body.Close()
 	var payload struct {
-		AccessToken string `json:"accessToken"`
-		Expires     string `json:"expires"`
+		AccessToken  string `json:"accessToken"`
+		Expires      string `json:"expires"`
+		SessionToken string `json:"sessionToken"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil || payload.AccessToken == "" {
 		return RefreshResult{}, &upstream.Error{Code: upstream.InvalidResponse, Message: "刷新响应缺少 accessToken", Cause: err}
 	}
-	newSession := sessionCookie(response.Cookies())
+	newSession := payload.SessionToken
+	if newSession == "" {
+		newSession = sessionCookie(response.Cookies())
+	}
 	if newSession == "" {
 		newSession = sessionToken
 	}

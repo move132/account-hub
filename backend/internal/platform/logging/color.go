@@ -46,7 +46,7 @@ func (h *ColorHandler) Handle(_ context.Context, record slog.Record) error {
 	if timestamp.IsZero() {
 		timestamp = time.Now()
 	}
-	line.WriteString(timestamp.Format(time.RFC3339))
+	line.WriteString(timestamp.Local().Format("2006-01-02 15:04:05"))
 	line.WriteByte(' ')
 	line.WriteString(colorize(levelLabel(record.Level), levelColor(record.Level)))
 	if record.Message != "" {

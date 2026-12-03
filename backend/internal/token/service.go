@@ -273,13 +273,13 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	next := refreshpolicy.NextDeadline(ctx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), s.refreshInterval(writeCtx), operationErr)
 	updated, err := s.repository.CompleteRefresh(writeCtx, record, result, profile, next, attempt)
 	if err != nil {
-		s.logger.Error("token refresh outcome could not be committed", "token_id", id, "error", err, "upstream_succeeded", operationErr == nil)
+		s.logger.Error("令牌刷新结果未能写入", "token_id", id, "trigger", refreshTrigger(ctx), "error", err, "upstream_succeeded", operationErr == nil)
 		return View{}, err
 	}
 	if operationErr != nil {
 		return ToView(updated), operationErr
 	}
-	s.logger.Info("token refresh succeeded", "token_id", id, "next_refresh_at", next)
+	s.logger.Info("令牌刷新成功", "token_id", id, "trigger", refreshTrigger(ctx), "next_refresh_at", next)
 	return ToView(updated), nil
 }
 

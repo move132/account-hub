@@ -36,7 +36,7 @@ func contentClientFixture(t *testing.T, handler http.HandlerFunc) (*Client, *Con
 	}
 	upstreamClient := upstream.NewBrowserClient(settingRepository, 2*time.Second, 2)
 	t.Cleanup(upstreamClient.CloseIdleConnections)
-	client := NewClientWithBases(upstreamClient, server.URL, server.URL)
+	client := NewClientWithBase(upstreamClient, server.URL)
 	repository := NewRepository(db)
 	record, err := repository.Create(ctx, CreateInput{AccessToken: "private-access", SessionToken: "private-session"})
 	if err != nil {
