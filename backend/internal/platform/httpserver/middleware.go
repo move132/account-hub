@@ -62,7 +62,7 @@ func Middleware(logger *slog.Logger, next http.Handler) http.Handler {
 			if status == 0 {
 				status = http.StatusOK
 			}
-			logger.Info("http request", "request_id", requestID, "method", r.Method, "path", r.URL.Path, "remote_addr", r.RemoteAddr, "status", status, "bytes", tracked.bytes, "elapsed_ms", time.Since(started).Milliseconds())
+			logger.Info("", "method", r.Method, "path", r.URL.Path, "remote_addr", r.RemoteAddr, "status", status, "bytes", tracked.bytes, "elapsed_ms", time.Since(started).Milliseconds())
 			// A started stream cannot be replaced with a second JSON response. Let net/http abort it.
 			if recovered != nil && committed {
 				panic(http.ErrAbortHandler)

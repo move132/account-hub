@@ -49,8 +49,10 @@ func (h *ColorHandler) Handle(_ context.Context, record slog.Record) error {
 	line.WriteString(timestamp.Format(time.RFC3339))
 	line.WriteByte(' ')
 	line.WriteString(colorize(levelLabel(record.Level), levelColor(record.Level)))
-	line.WriteByte(' ')
-	line.WriteString(colorize(record.Message, messageColor(record.Level)))
+	if record.Message != "" {
+		line.WriteByte(' ')
+		line.WriteString(colorize(record.Message, messageColor(record.Level)))
+	}
 	for _, attr := range h.attrs {
 		writeAttr(&line, h.groups, attr)
 	}
