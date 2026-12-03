@@ -188,28 +188,28 @@ func (c *Client) logUpstreamResult(request *http.Request, response *http.Respons
 	}
 	if err != nil {
 		upstreamErr := classifyNetworkError(err)
-		c.logger.Warn("upstream request failed", append(fields, "error_code", Code(upstreamErr), "error", upstreamErr)...)
+		c.logger.Warn("上游请求失败", append(fields, "error_code", Code(upstreamErr), "error", upstreamErr)...)
 		return
 	}
 	if response == nil {
-		c.logger.Warn("upstream request failed", append(fields, "error_code", Unknown, "error", "missing response")...)
+		c.logger.Warn("上游请求失败", append(fields, "error_code", Unknown, "error", "缺少响应")...)
 		return
 	}
 	if rejection := classifyAccessError(response); rejection != nil {
-		c.logger.Warn("upstream request rejected", append(fields, "error_code", rejection.Code, "error", rejection)...)
+		c.logger.Warn("上游请求被拒绝", append(fields, "error_code", rejection.Code, "error", rejection)...)
 		return
 	}
 	switch {
 	case response.StatusCode == http.StatusTooManyRequests:
-		c.logger.Warn("upstream request rate limited", append(fields, "error_code", RateLimited)...)
+		c.logger.Warn("上游请求被限流", append(fields, "error_code", RateLimited)...)
 	case response.StatusCode >= 500:
-		c.logger.Warn("upstream request unavailable", append(fields, "error_code", Unavailable)...)
+		c.logger.Warn("上游服务不可用", append(fields, "error_code", Unavailable)...)
 	case response.StatusCode >= 400:
-		c.logger.Warn("upstream request rejected", append(fields, "error_code", InvalidResponse)...)
+		c.logger.Warn("上游请求被拒绝", append(fields, "error_code", InvalidResponse)...)
 	case elapsed >= time.Second:
-		c.logger.Info("slow upstream request", fields...)
+		c.logger.Info("上游请求缓慢", fields...)
 	default:
-		c.logger.Debug("upstream request succeeded", fields...)
+		c.logger.Debug("上游请求成功", fields...)
 	}
 }
 
