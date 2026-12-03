@@ -180,9 +180,9 @@ func (r *cancelOnCloseReadCloser) Close() error {
 
 func (c *Client) logUpstreamResult(request *http.Request, response *http.Response, err error, attempt, maxAttempts int, elapsed time.Duration) {
 	fields := []any{"method", request.Method, "url", safeURL(request.URL), "attempt", attempt, "max_attempts", maxAttempts, "elapsed_ms", elapsed.Milliseconds()}
-	if requestID := httpserver.RequestID(request.Context()); requestID != "" {
-		fields = append(fields, "request_id", requestID)
-	}
+	// if requestID := httpserver.RequestID(request.Context()); requestID != "" {
+	// 	fields = append(fields, "request_id", requestID)
+	// }
 	if response != nil {
 		fields = append(fields, "status", response.StatusCode)
 	}
