@@ -52,7 +52,7 @@ func Middleware(logger *slog.Logger, next http.Handler) http.Handler {
 			recovered := recover()
 			committed := tracked.status != 0
 			if recovered != nil {
-				logger.Error("panic serving request", "request_id", requestID, "panic", recovered, "stack", string(debug.Stack()))
+				logger.Error("panic serving request", "panic", recovered, "stack", string(debug.Stack()))
 				if tracked.status == 0 {
 					clearBodyHeaders(tracked.Header())
 					Error(tracked, r, http.StatusInternalServerError, "INTERNAL_ERROR", "服务器内部错误", nil)

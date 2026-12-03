@@ -76,7 +76,7 @@ func ReportError(w http.ResponseWriter, r *http.Request, err error, code, fallba
 		status = http.StatusServiceUnavailable
 	}
 	if status >= 500 {
-		Logger(r.Context()).Error("request operation failed", "request_id", RequestID(r.Context()), "error_code", code, "error", err, "cause", internalCause(err))
+		Logger(r.Context()).Error("request operation failed", "error_code", code, "error", err, "cause", internalCause(err))
 	}
 	Error(w, r, status, code, apperror.PublicMessage(err, fallbackMessage), nil)
 }

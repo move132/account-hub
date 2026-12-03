@@ -66,7 +66,7 @@ func (r *Repository) LogTx(ctx context.Context, db platformsqlite.DBTX, entry En
 	}
 	defer func() {
 		if err != nil {
-			r.logger.Error("audit record failed", "action", entry.Action, "target_kind", entry.TargetKind, "target_id", entry.TargetID, "request_id", entry.RequestID, "error", err)
+			r.logger.Error("audit record failed", "action", entry.Action, "target_kind", entry.TargetKind, "target_id", entry.TargetID, "error", err)
 		}
 	}()
 	if entry.ID == "" {
