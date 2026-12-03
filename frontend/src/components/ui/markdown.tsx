@@ -1,7 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkBreaks from "remark-breaks";
-import { cn } from "./primitives";
+import { cn } from "@/lib/cn";
 
 export function Markdown({ children, className }: { children: string; className?: string }) {
   return <div className={cn("min-w-0 space-y-2 text-sm leading-6 [overflow-wrap:anywhere]", className)}>

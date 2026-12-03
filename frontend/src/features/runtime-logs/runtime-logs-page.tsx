@@ -3,7 +3,8 @@ import Eraser from "lucide-react/dist/esm/icons/eraser.mjs";
 import RotateCw from "lucide-react/dist/esm/icons/rotate-cw.mjs";
 import Search from "lucide-react/dist/esm/icons/search.mjs";
 import SquareTerminal from "lucide-react/dist/esm/icons/square-terminal.mjs";
-import { Badge, Button, Card, Input, PageHeader, Select, Spinner, Switch, cn } from "../../components/ui";
+import { Badge, Button, Card, Input, PageHeader, Select, Spinner, Switch, cn } from "@/components/ui";
+import { formatIsoDateTime, formatLogTime } from "@/lib/format";
 import { matchesLog, maxLogEntries } from "./log-state";
 import { useRuntimeLogs } from "./use-runtime-logs";
 
@@ -14,10 +15,6 @@ const levels = [
   { value: "ERROR", label: "ERROR · 错误" },
   { value: "DEBUG", label: "DEBUG · 调试" },
 ];
-const timeFormat = new Intl.DateTimeFormat("zh-CN", {
-  month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
-  hourCycle: "h23", timeZone: "Asia/Shanghai",
-});
 const connectionLabels = { connecting: "正在连接", connected: "实时接收中", reconnecting: "正在重连" };
 
 export function RuntimeLogsPage() {
@@ -75,7 +72,7 @@ export function RuntimeLogsPage() {
           </div>
         </div> : <div className="min-w-0 divide-y divide-app-border/40 py-1 font-mono text-xs leading-5">
           {visible.map((entry) => <div key={entry.id} className="flex flex-wrap items-start gap-x-3 gap-y-0.5 px-4 py-2 hover:bg-app-hover/50 sm:flex-nowrap sm:py-1.5">
-            <time dateTime={new Date(entry.time).toISOString()} className="shrink-0 whitespace-nowrap text-app-subtle">{timeFormat.format(entry.time)}</time>
+            <time dateTime={formatIsoDateTime(entry.time)} className="shrink-0 whitespace-nowrap text-app-subtle">{formatLogTime(entry.time)}</time>
             <span className={cn("w-12 shrink-0 font-semibold",
               entry.level === "INFO" && "text-app-success",
               entry.level === "WARN" && "text-app-warning",

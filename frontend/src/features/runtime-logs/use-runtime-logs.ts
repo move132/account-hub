@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAuth } from "../../app/auth-context";
-import { api, ApiError } from "../../lib/api";
+import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/providers/auth-provider";
 import { mergeLogBatch, parseLogBatch, type RuntimeLogView } from "./log-state";
 
 export type LogConnection = "connecting" | "connected" | "reconnecting";

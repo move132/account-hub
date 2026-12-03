@@ -1,5 +1,5 @@
-import type { ToastTone } from "../../components/ui/toast"
-import { ApiError, errorMessage } from "../../lib/api"
+import type { ToastTone } from "@/providers/toast-provider"
+import { ApiError, errorMessage } from "@/lib/api"
 
 type ClaimStatus = "claimed" | "already_claimed" | "rejected" | "unconfirmed"
 

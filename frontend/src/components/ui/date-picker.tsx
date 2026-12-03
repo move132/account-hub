@@ -5,7 +5,10 @@ import ChevronLeft from "lucide-react/dist/esm/icons/chevron-left.mjs";
 import ChevronRight from "lucide-react/dist/esm/icons/chevron-right.mjs";
 import Clock3 from "lucide-react/dist/esm/icons/clock-3.mjs";
 import X from "lucide-react/dist/esm/icons/x.mjs";
-import { Button, cn } from "./primitives";
+import { cn } from "@/lib/cn";
+import { dayjs, type Dayjs } from "@/lib/dayjs";
+import { parseIsoDate } from "@/lib/format";
+import { Button } from "./button";
 
 const weekdays = ["一", "二", "三", "四", "五", "六", "日"];
 const twoDigitValues = Array.from({ length: 60 }, (_, value) => String(value).padStart(2, "0"));
@@ -27,54 +30,46 @@ type DateControlProps = {
   "aria-invalid"?: boolean;
 };
 
-function parseDate(value: string) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return null;
-  const [, year, month, day] = match.map(Number);
-  const parsed = new Date(year, month - 1, day);
-  return parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day ? parsed : null;
-}
-
-function formatDate(value: Date) {
-  return [value.getFullYear(), String(value.getMonth() + 1).padStart(2, "0"), String(value.getDate()).padStart(2, "0")].join("-");
+function formatDate(value: Dayjs) {
+  return value.format("YYYY-MM-DD");
 }
 
 function displayDate(value: string) {
-  const parsed = parseDate(value);
-  return parsed ? `${parsed.getFullYear()}年${parsed.getMonth() + 1}月${parsed.getDate()}日` : value;
+  const parsed = parseIsoDate(value);
+  return parsed ? formatDate(parsed) : value;
 }
 
 function dateInRange(value: string, min?: string, max?: string) {
   return (!min || value >= min) && (!max || value <= max);
 }
 
-function initialMonth(selected: string, min?: string, max?: string) {
-  const selectedDate = parseDate(selected);
-  if (selectedDate) return new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1);
-  const today = formatDate(new Date());
+function initialMonth(selected: string, min?: string, max?: string): Dayjs {
+  const selectedDate = parseIsoDate(selected);
+  if (selectedDate) return selectedDate.startOf("month");
+  const now = dayjs();
+  const today = formatDate(now);
   if (min && today < min) {
-    const minimum = parseDate(min);
-    if (minimum) return new Date(minimum.getFullYear(), minimum.getMonth(), 1);
+    const minimum = parseIsoDate(min);
+    if (minimum) return minimum.startOf("month");
   }
   if (max && today > max) {
-    const maximum = parseDate(max);
-    if (maximum) return new Date(maximum.getFullYear(), maximum.getMonth(), 1);
+    const maximum = parseIsoDate(max);
+    if (maximum) return maximum.startOf("month");
   }
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), 1);
+  return now.startOf("month");
 }
 
 function CalendarPanel({ selected, min, max, onSelect, footer }: { selected: string; min?: string; max?: string; onSelect: (value: string) => void; footer?: ReactNode }) {
   const [month, setMonth] = useState(() => initialMonth(selected, min, max));
   const dayButtons = useRef(new Map<string, HTMLButtonElement>());
   const pendingFocus = useRef<string | null>(null);
-  const year = month.getFullYear();
-  const monthIndex = month.getMonth();
-  const firstWeekday = (new Date(year, monthIndex, 1).getDay() + 6) % 7;
-  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-  const today = formatDate(new Date());
-  const previousMonthLastDay = formatDate(new Date(year, monthIndex, 0));
-  const nextMonthFirstDay = formatDate(new Date(year, monthIndex + 1, 1));
+  const year = month.year();
+  const monthNumber = month.month() + 1;
+  const firstWeekday = (month.day() + 6) % 7;
+  const daysInMonth = month.daysInMonth();
+  const today = formatDate(dayjs());
+  const previousMonthLastDay = formatDate(month.subtract(1, "day"));
+  const nextMonthFirstDay = formatDate(month.add(1, "month"));
   const previousDisabled = Boolean(min && previousMonthLastDay < min);
   const nextDisabled = Boolean(max && nextMonthFirstDay > max);
 
@@ -86,23 +81,21 @@ function CalendarPanel({ selected, min, max, onSelect, footer }: { selected: str
   }, [month]);
 
   const moveDayFocus = (event: KeyboardEvent<HTMLButtonElement>, value: string) => {
-    const current = parseDate(value);
+    const current = parseIsoDate(value);
     if (!current) return;
-    const next = new Date(current);
-    const weekday = (current.getDay() + 6) % 7;
+    const weekday = (current.day() + 6) % 7;
+    let next: Dayjs;
     switch (event.key) {
-      case "ArrowLeft": next.setDate(next.getDate() - 1); break;
-      case "ArrowRight": next.setDate(next.getDate() + 1); break;
-      case "ArrowUp": next.setDate(next.getDate() - 7); break;
-      case "ArrowDown": next.setDate(next.getDate() + 7); break;
-      case "Home": next.setDate(next.getDate() - weekday); break;
-      case "End": next.setDate(next.getDate() + 6 - weekday); break;
+      case "ArrowLeft": next = current.subtract(1, "day"); break;
+      case "ArrowRight": next = current.add(1, "day"); break;
+      case "ArrowUp": next = current.subtract(1, "week"); break;
+      case "ArrowDown": next = current.add(1, "week"); break;
+      case "Home": next = current.subtract(weekday, "day"); break;
+      case "End": next = current.add(6 - weekday, "day"); break;
       case "PageUp":
       case "PageDown": {
         const offset = (event.key === "PageUp" ? -1 : 1) * (event.shiftKey ? 12 : 1);
-        next.setDate(1);
-        next.setMonth(next.getMonth() + offset);
-        next.setDate(Math.min(current.getDate(), new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()));
+        next = current.add(offset, "month");
         break;
       }
       default: return;
@@ -111,17 +104,17 @@ function CalendarPanel({ selected, min, max, onSelect, footer }: { selected: str
     const nextValue = formatDate(next);
     if (!dateInRange(nextValue, min, max)) return;
     pendingFocus.current = nextValue;
-    setMonth(new Date(next.getFullYear(), next.getMonth(), 1));
+    setMonth(next.startOf("month"));
   };
 
   return (
     <div className="w-[min(18.25rem,calc(100vw-1.5rem))] p-3 sm:w-[268px] sm:p-2.5">
       <div className="mb-2 flex items-center justify-between">
-        <button type="button" className="grid size-8 place-items-center rounded-md text-app-subtle hover:bg-app-nav-active hover:text-app-nav-active-foreground disabled:opacity-30 sm:size-7" disabled={previousDisabled} onClick={() => setMonth(new Date(year, monthIndex - 1, 1))} aria-label="上个月">
+        <button type="button" className="grid size-8 place-items-center rounded-md text-app-subtle hover:bg-app-nav-active hover:text-app-nav-active-foreground disabled:opacity-30 sm:size-7" disabled={previousDisabled} onClick={() => setMonth(month.subtract(1, "month"))} aria-label="上个月">
           <ChevronLeft aria-hidden="true" size={14} />
         </button>
-        <strong aria-live="polite" className="text-xs font-medium text-app-foreground">{year} 年 {monthIndex + 1} 月</strong>
-        <button type="button" className="grid size-8 place-items-center rounded-md text-app-subtle hover:bg-app-nav-active hover:text-app-nav-active-foreground disabled:opacity-30 sm:size-7" disabled={nextDisabled} onClick={() => setMonth(new Date(year, monthIndex + 1, 1))} aria-label="下个月">
+        <strong aria-live="polite" className="text-xs font-medium text-app-foreground">{year} 年 {monthNumber} 月</strong>
+        <button type="button" className="grid size-8 place-items-center rounded-md text-app-subtle hover:bg-app-nav-active hover:text-app-nav-active-foreground disabled:opacity-30 sm:size-7" disabled={nextDisabled} onClick={() => setMonth(month.add(1, "month"))} aria-label="下个月">
           <ChevronRight aria-hidden="true" size={14} />
         </button>
       </div>
@@ -133,7 +126,7 @@ function CalendarPanel({ selected, min, max, onSelect, footer }: { selected: str
         {Array.from({ length: firstWeekday }, (_, index) => <span key={`blank-${index}`} aria-hidden="true" />)}
         {Array.from({ length: daysInMonth }, (_, index) => {
           const day = index + 1;
-          const dateValue = formatDate(new Date(year, monthIndex, day));
+          const dateValue = formatDate(month.date(day));
           const isSelected = dateValue === selected;
           const isToday = dateValue === today;
           return (
@@ -143,7 +136,7 @@ function CalendarPanel({ selected, min, max, onSelect, footer }: { selected: str
               ref={(element) => { if (element) dayButtons.current.set(dateValue, element); else dayButtons.current.delete(dateValue); }}
               data-calendar-day
               disabled={!dateInRange(dateValue, min, max)}
-              aria-label={`${year}年${monthIndex + 1}月${day}日`}
+              aria-label={`${year}年${monthNumber}月${day}日`}
               aria-pressed={isSelected}
               aria-current={isToday ? "date" : undefined}
               onClick={() => onSelect(dateValue)}
@@ -279,9 +272,9 @@ function TimePanel({ value, required, onCommit, onClear }: {
   onClear: () => void;
 }) {
   const parsed = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
-  const now = new Date();
-  const [hour, setHour] = useState(parsed?.[1] ?? String(now.getHours()).padStart(2, "0"));
-  const [minute, setMinute] = useState(parsed?.[2] ?? String(now.getMinutes()).padStart(2, "0"));
+  const now = dayjs();
+  const [hour, setHour] = useState(parsed?.[1] ?? now.format("HH"));
+  const [minute, setMinute] = useState(parsed?.[2] ?? now.format("mm"));
   const commit = () => onCommit(`${hour}:${minute}`);
 
   return <div className="w-52 max-w-[calc(100vw-1.5rem)] p-3" onKeyDown={(event) => {

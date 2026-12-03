@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from "react";
 import * as RadixDropdownMenu from "radix-ui/dropdown-menu";
 import Ellipsis from "lucide-react/dist/esm/icons/ellipsis.mjs";
-import { IconButton, cn } from "./primitives";
+import { cn } from "@/lib/cn";
+import { IconButton } from "./button";
 type ActionMenuItem = {
   label: string;
   icon?: ReactNode;

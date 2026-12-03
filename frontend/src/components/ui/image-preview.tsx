@@ -2,8 +2,9 @@ import ChevronLeft from "lucide-react/dist/esm/icons/chevron-left.mjs";
 import ChevronRight from "lucide-react/dist/esm/icons/chevron-right.mjs";
 import X from "lucide-react/dist/esm/icons/x.mjs";
 import * as RadixDialog from "radix-ui/dialog";
-import { Button, cn } from "./primitives";
-import { Spinner } from "./spinner";
+import { cn } from "@/lib/cn";
+import { Button } from "./button";
+import { Spinner } from "./feedback";
 
 interface ImagePreviewItem {
   url: string;

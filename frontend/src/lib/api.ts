@@ -1,4 +1,4 @@
-interface Envelope<T extends Record<string, unknown> = Record<string, unknown>> {
+interface Envelope<T = Record<string, unknown>> {
   code: number
   success: boolean
   data: T
@@ -11,11 +11,12 @@ export class ApiError extends Error {
   requestId?: string
   details?: unknown
 
-  constructor(response: Envelope) {
+  constructor(response: Envelope<unknown>) {
     super(response.msg)
-    this.errorCode = typeof response.data.error_code === "string" ? response.data.error_code : undefined
-    this.requestId = typeof response.data.request_id === "string" ? response.data.request_id : undefined
-    this.details = response.data.details
+    const data = response.data && typeof response.data === "object" ? response.data as Record<string, unknown> : {}
+    this.errorCode = typeof data.error_code === "string" ? data.error_code : undefined
+    this.requestId = typeof data.request_id === "string" ? data.request_id : undefined
+    this.details = data.details
   }
 }
 
@@ -65,7 +66,7 @@ function request(path: string, init: RequestInit): Promise<Response> {
   return fetch(path, { ...init, headers, credentials: "include" })
 }
 
-export async function api<T extends Record<string, unknown>>(path: string, init: RequestInit = {}): Promise<T> {
+export async function api<T = Record<string, unknown>>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await request(path, init)
   const envelope = (await response.json()) as Envelope<T>
   if (!response.ok || !envelope.success) throw new ApiError(envelope)

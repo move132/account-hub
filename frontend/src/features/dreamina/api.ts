@@ -1,0 +1,79 @@
+import { api, createRequestId, downloadApiFile, jsonBody } from "@/lib/api";
+import { asRecord } from "./media";
+import type { DreaminaAttempt, DreaminaEditView, DreaminaFormValues, DreaminaView } from "./types";
+
+interface DreaminaPageData {
+  items: DreaminaView[];
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
+}
+
+const accountPath = (id: string) => `/api/v1/dreamina/accounts/${encodeURIComponent(id)}`;
+const idempotent = () => ({ "Idempotency-Key": createRequestId() });
+
+export function fetchDreaminaAccounts(params: { page: number; pageSize: number; search: string; status: string }) {
+  const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize), search: params.search });
+  if (params.status !== "all") query.set("status", params.status);
+  return api<DreaminaPageData>(`/api/v1/dreamina/accounts?${query}`);
+}
+
+export async function fetchDreaminaAccount(id: string) {
+  const data = await api<{ account: DreaminaView }>(accountPath(id));
+  return data.account;
+}
+
+export async function fetchDreaminaAccountForEdit(id: string) {
+  const data = await api<{ account: DreaminaEditView }>(`${accountPath(id)}/edit`);
+  return data.account;
+}
+
+export async function fetchDreaminaAttempts(id: string) {
+  const data = await api<{ items: DreaminaAttempt[] }>(`${accountPath(id)}/attempts`);
+  return data.items;
+}
+
+export function createDreaminaAccount(form: DreaminaFormValues) {
+  return api("/api/v1/dreamina/accounts", { method: "POST", headers: idempotent(), ...jsonBody(form) });
+}
+
+export function updateDreaminaAccount(id: string, version: number, form: DreaminaFormValues) {
+  const payload: Record<string, unknown> = { email: form.email, status: form.status, note: form.note, version };
+  if (form.password) payload.password = form.password;
+  if (form.session_id) payload.session_id = form.session_id;
+  return api(accountPath(id), { method: "PATCH", ...jsonBody(payload) });
+}
+
+export function deleteDreaminaAccount(id: string) {
+  return api(accountPath(id), { method: "DELETE", ...jsonBody({}) });
+}
+
+export function runDreaminaAction(id: string, action: "checks" | "refreshes") {
+  return api(`${accountPath(id)}/${action}`, { method: "POST", headers: idempotent(), ...jsonBody({}) });
+}
+
+export function createDreaminaBatchJob(action: string, ids: string[]) {
+  return api<{ job: { id: string } }>("/api/v1/dreamina-batch-jobs", { method: "POST", headers: idempotent(), ...jsonBody({ action, ids }) });
+}
+
+export function exportDreaminaSessions() {
+  return downloadApiFile("/api/v1/dreamina-exports", { method: "POST", ...jsonBody({}) }, "dreamina_sessions_export.zip");
+}
+
+export async function fetchDreaminaCredit(id: string) {
+  return api<{ balance: string }>(`${accountPath(id)}/credit`);
+}
+
+export function claimDreaminaCredit(id: string, idempotencyKey: string) {
+  return api<{ operation?: unknown }>(`${accountPath(id)}/credit-claims`, {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    ...jsonBody({}),
+  });
+}
+
+export async function fetchDreaminaAssets(id: string, offset: number, count = 50) {
+  const data = await api<{ assets: unknown }>(`${accountPath(id)}/assets?offset=${offset}&count=${count}`);
+  return asRecord(data.assets);
+}

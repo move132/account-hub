@@ -5,7 +5,7 @@ export const MAX_SAMPLES = 240;
 export interface Counts { total: number; enabled: number; disabled: number }
 export interface Snapshot { at: number; tokens: Counts; dreamina: Counts }
 export interface ChartPoint extends Counts { at: number }
-export interface OverviewData extends Record<string, unknown> {
+export interface OverviewData {
   tokens: Counts;
   dreamina: Counts;
   as_of: number;
