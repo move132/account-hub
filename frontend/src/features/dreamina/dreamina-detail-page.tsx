@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { AttemptHistoryCard, DetailInfoItem, type AttemptRecord } from "@/components/shared";
 import { Badge, Button, Card, CardHeader, ConfirmDialog, LoadingPanel, PageHeader } from "@/components/ui";
 import { useAttemptHistory } from "@/hooks/use-attempt-history";
@@ -7,20 +7,33 @@ import { createRequestId, errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { accountStatusLabel, accountStatusTone, checkStateLabel, checkStateTone } from "@/lib/status";
 import { useToast } from "@/providers/toast-provider";
-import { claimDreaminaCredit, fetchDreaminaAccount, fetchDreaminaAttempts, fetchDreaminaCredit, runDreaminaAction } from "./api";
+import {
+  claimDreaminaCredit,
+  deleteDreaminaAccount,
+  fetchDreaminaAccount,
+  fetchDreaminaAccountForEdit,
+  fetchDreaminaAttempts,
+  fetchDreaminaCredit,
+  runDreaminaAction,
+} from "./api";
 import { claimErrorFeedback, claimFeedback, claimOperationFromError, readClaimOperation, type ClaimOperation } from "./claim-feedback";
 import { DreaminaAssetsDialog } from "./components/dreamina-assets-dialog";
-import type { DreaminaView } from "./types";
+import { DreaminaFormDialog } from "./components/dreamina-form-dialog";
+import type { DreaminaEditView, DreaminaView } from "./types";
 
 const resolveAttemptBadge = (attempt: AttemptRecord) =>
   attempt.error_code === "CLAIM_OUTCOME_UNCONFIRMED" ? { tone: "warning" as const, label: "待确认" } : null;
 
 export function DreaminaDetailPage() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
   const [item, setItem] = useState<DreaminaView | null>(null);
   const [loading, setLoading] = useState(true);
   const [claimOpen, setClaimOpen] = useState(false);
   const [assetsOpen, setAssetsOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<DreaminaEditView | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [claimKey, setClaimKey] = useState("");
   const [claiming, setClaiming] = useState(false);
   const claimingRef = useRef(false);
@@ -50,6 +63,26 @@ export function DreaminaDetailPage() {
     } finally {
       history.reloadFirstPage();
       await loadAccount(true);
+    }
+  };
+
+  const openEdit = async () => {
+    try {
+      setEditing(await fetchDreaminaAccountForEdit(id));
+      setFormOpen(true);
+    } catch (error) {
+      notify("加载编辑信息失败", errorMessage(error), "danger");
+    }
+  };
+
+  const remove = async () => {
+    try {
+      await deleteDreaminaAccount(id);
+      notify("即梦账号已删除");
+      setDeleteOpen(false);
+      navigate("/dreamina");
+    } catch (error) {
+      notify("删除失败", errorMessage(error), "danger");
     }
   };
 
@@ -103,7 +136,9 @@ export function DreaminaDetailPage() {
     <>
       <PageHeader title={item.email} description={item.id} backTo="/dreamina" actions={<>
         <Button disabled={!item.has_session_id} onClick={() => void run("checks")}>检查</Button>
-        <Button variant="primary" onClick={() => void run("refreshes")}>刷新 Session</Button>
+        <Button variant="glow-success" onClick={() => void run("refreshes")}>刷新 Session</Button>
+        <Button onClick={() => void openEdit()}>编辑</Button>
+        <Button variant="glow-danger" onClick={() => setDeleteOpen(true)}>删除</Button>
       </>} />
       <Card>
         <CardHeader title="账号状态" />
@@ -126,8 +161,10 @@ export function DreaminaDetailPage() {
         </div>
       </Card>
       <DreaminaAssetsDialog open={assetsOpen} onOpenChange={setAssetsOpen} accountId={item.id} email={item.email} hasSessionId={item.has_session_id} />
+      <DreaminaFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={() => { history.reloadFirstPage(); void loadAccount(true); }} />
       <AttemptHistoryCard history={history} resolveBadge={resolveAttemptBadge} />
       <ConfirmDialog open={claimOpen} onOpenChange={(open) => { if (!claimingRef.current) setClaimOpen(open); }} title="领取即梦积分" description="该操作会调用即梦领取接口并产生真实副作用，确认继续吗？" confirmLabel={claiming ? "领取中…" : "确认领取"} pending={claiming} onConfirm={() => void claim()} />
+      <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} title="删除即梦账号" description={`确定删除 ${item.email}？凭据将立即删除。`} confirmLabel="删除" danger onConfirm={() => void remove()} />
     </>
   );
 }

@@ -141,6 +141,7 @@ export function TokensPage() {
     { key: "account", header: "账号", render: (item) => (
       <div>
         <Link className="font-medium hover:text-app-primary" to={`/tokens/${item.id}`}>{item.email || item.name || "未命名"}</Link>
+        <p className="mt-1 font-mono text-xs text-app-subtle">{item.name}</p>
         <p className="mt-1 font-mono text-xs text-app-subtle">{item.access_token_masked}</p>
       </div>
     ) },
