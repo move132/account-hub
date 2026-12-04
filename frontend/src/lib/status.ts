@@ -33,6 +33,13 @@ const operationLabels: Record<string, string> = {
   delete: "删除",
 };
 
+const operationSuccessLabels: Record<string, string> = {
+  check: "检查通过",
+  refresh: "刷新成功",
+  credit: "积分查询成功",
+  credit_claim: "积分领取成功",
+};
+
 const auditActionLabels: Record<string, string> = {
   login: "登录",
   login_failed: "登录失败",
@@ -116,6 +123,12 @@ export function resultStatusTone(value: string): StatusTone {
 
 export function operationLabel(value: string) {
   return operationLabels[value] || value || "—";
+}
+
+export function operationSuccessLabel(value: string) {
+  if (operationSuccessLabels[value]) return operationSuccessLabels[value];
+  if (operationLabels[value]) return `${operationLabels[value]}成功`;
+  return "执行成功";
 }
 
 export function auditActionLabel(value: string) {

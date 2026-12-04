@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Badge, Card, CardHeader, DataTable, LoadingPanel, Pagination, Spinner, type Column } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { formatDateTime, formatDuration } from "@/lib/format";
-import { operationLabel, resultStatusLabel, resultStatusTone, type StatusTone } from "@/lib/status";
+import { operationLabel, operationSuccessLabel, resultStatusLabel, resultStatusTone, type StatusTone } from "@/lib/status";
 
 export interface AttemptRecord {
   id: string;
@@ -65,7 +65,8 @@ export function AttemptHistoryCard({
         className: "min-w-[220px]",
         render: (attempt) => {
           if (!attempt.error_message && !attempt.error_code) {
-            return <span className="text-sm text-app-subtle">—</span>;
+            const fallback = attempt.status === "succeeded" ? operationSuccessLabel(attempt.operation) : "—";
+            return <span className="text-sm text-app-subtle">{fallback}</span>;
           }
           return (
             <div className="grid gap-0.5">
