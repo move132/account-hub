@@ -29,7 +29,7 @@ import { canDeleteJob, isJobActive, jobProcessed, type JobView } from "./types";
 
 const targetKindOptions = [
   { value: "all", label: "全部类型" },
-  { value: "token", label: "Token" },
+  { value: "token", label: "GPT账号" },
   { value: "dreamina", label: "即梦账号" },
 ];
 

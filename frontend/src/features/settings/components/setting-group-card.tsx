@@ -2,7 +2,7 @@ import { Card, CardHeader, Field, Input, Switch } from "@/components/ui";
 import type { Setting, SettingGroupKey, SettingValue } from "../types";
 
 const groupMeta: Record<SettingGroupKey, { title: string; description: string }> = {
-  token: { title: "Token 自动刷新", description: "控制 Session Token 刷新节奏" },
+  token: { title: "GPT账号自动刷新", description: "控制 Session Token 刷新节奏" },
   dreamina: { title: "即梦自动刷新", description: "控制账号重新登录和 Session 更新节奏" },
   network: { title: "网络代理", description: "OpenAI 与即梦共同使用的出站代理" },
 };

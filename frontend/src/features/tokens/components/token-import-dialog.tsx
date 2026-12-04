@@ -42,27 +42,27 @@ export function TokenImportDialog({
   return (
     <BatchImportDialog<TokenPreviewRow>
       endpoint="/api/v1/token-imports"
-      title="批量导入 Token"
-      description="可粘贴 Token，也可上传 TXT/CSV 文件。"
+      title="批量导入 GPT账号"
+      description="可粘贴账号凭据，也可上传 TXT/CSV 文件。"
       previewDescription="重复的 Access Token 会自动跳过，格式错误的行需返回修改。"
       previewContentClassName="w-[min(96vw,1120px)]"
-      tabsAriaLabel="Token 导入方式"
-      listTitle="Token 列表"
+      tabsAriaLabel="GPT账号导入方式"
+      listTitle="GPT账号列表"
       formatHelp={
         <>
           <p>1. 每行一个 Access Token；或</p>
           <p className="break-words font-mono">2. 每行格式：[名称],[Access Token],[Session Token],[描述(可选)]</p>
         </>
       }
-      pasteAriaLabel="Token 导入内容"
+      pasteAriaLabel="GPT账号导入内容"
       pasteName="token-import-content"
-      pastePlaceholder="请粘贴 Token 内容..."
+      pastePlaceholder="请粘贴 GPT账号导入内容..."
       fileHint="支持 .txt 和 .csv 格式，每行格式同上，无需表头。"
-      fileAriaLabel="选择 Token 文件"
+      fileAriaLabel="选择 GPT账号导入文件"
       fileName="token-import-file"
-      dedupNotice="批量导入按 Access Token 去重并跳过已有记录；名称相同但 Token 不同的记录仍会新增。"
-      jobCreatedTitle="Token 导入任务已创建"
-      allSkippedTitle="重复 Token 已跳过"
+      dedupNotice="批量导入按 Access Token 去重并跳过已有记录；名称相同但 Access Token 不同的记录仍会新增。"
+      jobCreatedTitle="GPT账号导入任务已创建"
+      allSkippedTitle="重复 GPT账号已跳过"
       previewColumns={previewColumns}
       onClose={onClose}
       onImported={onImported}

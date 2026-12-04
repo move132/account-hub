@@ -69,7 +69,7 @@ export function TokensPage() {
       setTotalPages(data.total_pages);
       setSelected(new Set());
     } catch (error) {
-      notify("Token 加载失败", errorMessage(error), "danger");
+      notify("GPT账号加载失败", errorMessage(error), "danger");
     } finally {
       setLoading(false);
     }
@@ -77,7 +77,7 @@ export function TokensPage() {
 
   useEffect(() => { void load(); }, [load]);
   const clearImportJob = useCallback(() => setImportJob(null), []);
-  useImportJobPoller({ job: importJob, completedTitle: "Token 导入完成", onClear: clearImportJob, onComplete: load });
+  useImportJobPoller({ job: importJob, completedTitle: "GPT账号导入完成", onClear: clearImportJob, onComplete: load });
 
   const openCreate = () => { setEditing(null); setFormOpen(true); };
   const openEdit = useCallback(async (item: TokenView) => {
@@ -93,7 +93,7 @@ export function TokensPage() {
     if (!deleting) return;
     try {
       await deleteToken(deleting.id);
-      notify("Token 已删除");
+      notify("GPT账号已删除");
       setDeleting(null);
       await load();
     } catch (error) {
@@ -129,7 +129,7 @@ export function TokensPage() {
     try {
       const data = await exportTokens([...selected]);
       saveBlob(data.filename, data.blob);
-      notify(`已导出 ${count} 个 Token`);
+      notify(`已导出 ${count} 个 GPT账号`);
     } catch (error) {
       notify("导出失败", errorMessage(error), "danger");
     } finally {
@@ -169,7 +169,7 @@ export function TokensPage() {
   return (
     <>
       {importOpen ? (
-        <Suspense fallback={<Dialog open onOpenChange={setImportOpen} title="导入 Token"><Spinner label="加载导入工具" /></Dialog>}>
+        <Suspense fallback={<Dialog open onOpenChange={setImportOpen} title="导入 GPT账号"><Spinner label="加载导入工具" /></Dialog>}>
           <TokenImportDialog onClose={() => setImportOpen(false)} onImported={(id, skipped) => { if (id) setImportJob({ id, skipped }); }} />
         </Suspense>
       ) : null}
@@ -186,16 +186,16 @@ export function TokensPage() {
       <Card>
         <div className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-app-border p-3">
           <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <Input aria-label="搜索 Token" name="token-search" autoComplete="off" spellCheck={false} className="max-w-sm" placeholder="搜索名称、邮箱或标注…" value={search} onChange={(event) => updateParam("search", event.target.value)} />
-            <Select ariaLabel="Token 状态筛选" value={status} onValueChange={(value) => updateParam("status", value)} options={statusFilterOptions} />
+            <Input aria-label="搜索 GPT账号" name="token-search" autoComplete="off" spellCheck={false} className="max-w-sm" placeholder="搜索名称、邮箱或标注…" value={search} onChange={(event) => updateParam("search", event.target.value)} />
+            <Select ariaLabel="GPT账号状态筛选" value={status} onValueChange={(value) => updateParam("status", value)} options={statusFilterOptions} />
           </div>
-          <BatchActionBar selectedCount={selected.size} entityLabel=" GPT 账号" deleteEntityLabel=" Token" onBatchAction={batch} />
+          <BatchActionBar selectedCount={selected.size} entityLabel=" GPT账号" onBatchAction={batch} />
         </div>
-        {loading ? <LoadingPanel /> : <DataTable columns={columns} rows={items} selected={selected} onSelectionChange={setSelected} emptyText="还没有 Token" />}
+        {loading ? <LoadingPanel /> : <DataTable columns={columns} rows={items} selected={selected} onSelectionChange={setSelected} emptyText="还没有 GPT账号" />}
         <Pagination page={page} totalPages={totalPages} pageSize={pageSize} onPageSizeChange={(value) => updateParam("page_size", String(value))} onPageChange={(value) => updateParam("page", String(value))} />
       </Card>
       <TokenFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={load} />
-      <ConfirmDialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)} title="删除 Token" description={`确定删除 ${deleting?.email || deleting?.name || "该 Token"}？凭据将立即删除。`} confirmLabel="删除" danger onConfirm={() => void remove()} />
+      <ConfirmDialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)} title="删除 GPT账号" description={`确定删除 ${deleting?.email || deleting?.name || "该 GPT账号"}？凭据将立即删除。`} confirmLabel="删除" danger onConfirm={() => void remove()} />
     </>
   );
 }

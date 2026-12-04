@@ -6,7 +6,7 @@ import { Button, Card, cn } from "@/components/ui";
 import type { Counts, Provider } from "../trend";
 
 export function ProviderSummary({ provider, summary }: { provider: Provider; summary: Counts }) {
-  const title = provider === "tokens" ? "GPT 账号" : "即梦账号";
+  const title = provider === "tokens" ? "GPT账号" : "即梦账号";
   const Icon = provider === "tokens" ? KeyRound : UsersRound;
   const metrics = [
     { key: "total", label: "账号总数", to: `/${provider}` },

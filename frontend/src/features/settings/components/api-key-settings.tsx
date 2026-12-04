@@ -128,7 +128,7 @@ export function ApiKeySettings({
       <Card className="min-w-0">
         <CardHeader
           title="API Key 管理"
-          description="用于调用 Token 管理接口，完整 Key 仅在创建时显示。"
+          description="用于调用 GPT账号管理接口，完整 Key 仅在创建时显示。"
           action={
             <Button size="sm" className="shrink-0" onClick={() => changeCreateOpen(true)}>
               <Plus aria-hidden="true" className="size-3.5" />

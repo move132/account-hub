@@ -46,7 +46,7 @@ export function TokenDetailPage() {
   };
 
   if (loading) return <LoadingPanel />;
-  if (!item) return <Card className="p-8">Token 不存在</Card>;
+  if (!item) return <Card className="p-8">GPT账号不存在</Card>;
 
   const displayLabel = item.email || item.name || "未命名账号";
 
@@ -57,7 +57,7 @@ export function TokenDetailPage() {
           <TokenContentDialog key={id} tokenId={id} label={displayLabel} onClose={() => setContentOpen(false)} />
         </Suspense>
       ) : null}
-      <PageHeader title={item.email || item.name || "Token 详情"} description={item.id} backTo="/tokens" actions={<>
+      <PageHeader title={item.email || item.name || "GPT账号详情"} description={item.id} backTo="/tokens" actions={<>
         <Button onClick={() => void run("checks")}>检查</Button>
         <Button variant="primary" disabled={!item.has_session_token} onClick={() => void run("refreshes")}>刷新</Button>
       </>} />

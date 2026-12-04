@@ -60,7 +60,7 @@ export function TokenFormDialog({
         await createToken(form);
       }
       onOpenChange(false);
-      notify(editing ? "Token 已更新" : "Token 已创建");
+      notify(editing ? "GPT账号已更新" : "GPT账号已创建");
       await onSaved();
     } catch (error) {
       notify("保存失败", errorMessage(error), "danger");
@@ -73,7 +73,7 @@ export function TokenFormDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title={editing ? "编辑 Token" : "新增 Token"}
+      title={editing ? "编辑 GPT账号" : "新增 GPT账号"}
       description="凭据在列表中仍以遮罩显示"
     >
       <form className="grid gap-3" onSubmit={submit}>
@@ -120,7 +120,7 @@ export function TokenFormDialog({
         </Field>
         <Field label="状态">
           <Select
-            ariaLabel="Token 状态"
+            ariaLabel="GPT账号状态"
             value={form.status}
             onValueChange={(value) => setForm({ ...form, status: value as "enabled" | "disabled" })}
             options={statusOptions}

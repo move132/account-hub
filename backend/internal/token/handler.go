@@ -39,7 +39,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	items, total, err := h.service.List(r.Context(), filter)
 	if err != nil {
-		httpserver.Error(w, r, http.StatusInternalServerError, "TOKEN_LIST_FAILED", "查询 Token 失败", nil)
+		httpserver.Error(w, r, http.StatusInternalServerError, "TOKEN_LIST_FAILED", "查询 GPT账号失败", nil)
 		return
 	}
 	totalPages := 0
@@ -60,13 +60,13 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	item, err := h.create(r.Context(), input)
 	if err != nil {
 		if IsUniqueError(err) {
-			httpserver.Error(w, r, http.StatusConflict, "TOKEN_DUPLICATE", "Token 或 Session Token 已存在", nil)
+			httpserver.Error(w, r, http.StatusConflict, "TOKEN_DUPLICATE", "Access Token 或 Session Token 已存在", nil)
 		} else {
-			handleError(w, r, err, "创建 Token 失败")
+			handleError(w, r, err, "创建 GPT账号失败")
 		}
 		return
 	}
-	h.log(r, "token_create", item.ID, "创建 Token")
+	h.log(r, "token_create", item.ID, "创建 GPT账号")
 	httpserver.Write(w, http.StatusCreated, map[string]any{"token": item}, "创建成功")
 }
 
@@ -91,7 +91,7 @@ func (h *Handler) create(ctx context.Context, input CreateInput) (View, error) {
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	item, err := h.service.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
-		handleError(w, r, err, "查询 Token 失败")
+		handleError(w, r, err, "查询 GPT账号失败")
 		return
 	}
 	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "查询成功")
@@ -100,7 +100,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetForEdit(w http.ResponseWriter, r *http.Request) {
 	item, err := h.service.GetForEdit(r.Context(), r.PathValue("id"))
 	if err != nil {
-		handleError(w, r, err, "查询 Token 失败")
+		handleError(w, r, err, "查询 GPT账号失败")
 		return
 	}
 	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "查询成功")
@@ -113,20 +113,20 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := h.service.Update(r.Context(), r.PathValue("id"), input)
 	if err != nil {
-		handleError(w, r, err, "更新 Token 失败")
+		handleError(w, r, err, "更新 GPT账号失败")
 		return
 	}
-	h.log(r, "token_update", item.ID, "更新 Token")
+	h.log(r, "token_update", item.ID, "更新 GPT账号")
 	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "更新成功")
 }
 
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if err := h.service.Delete(r.Context(), id); err != nil {
-		handleError(w, r, err, "删除 Token 失败")
+		handleError(w, r, err, "删除 GPT账号失败")
 		return
 	}
-	h.log(r, "token_delete", id, "删除 Token")
+	h.log(r, "token_delete", id, "删除 GPT账号")
 	httpserver.Write(w, http.StatusOK, nil, "删除成功")
 }
 
@@ -137,7 +137,7 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 		handleUpstreamError(w, r, err, "检查失败")
 		return
 	}
-	h.log(r, "token_check", id, "检查 Token")
+	h.log(r, "token_check", id, "检查 GPT账号")
 	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "检查成功")
 }
 
@@ -148,7 +148,7 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		handleUpstreamError(w, r, err, "刷新失败")
 		return
 	}
-	h.log(r, "token_refresh", id, "刷新 Token")
+	h.log(r, "token_refresh", id, "刷新 GPT账号")
 	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "刷新成功")
 }
 
@@ -201,7 +201,7 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.Job == nil {
-		httpserver.Write(w, http.StatusOK, result, "所有 Token均已存在，已跳过")
+		httpserver.Write(w, http.StatusOK, result, "所有 GPT账号均已存在，已跳过")
 		return
 	}
 	h.log(r, "token_import", result.Job.ID, fmt.Sprintf("创建 %d 条导入任务，跳过 %d 条重复记录", result.Accepted, result.Skipped))
@@ -228,11 +228,11 @@ func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(request.IDs) == 0 {
-		httpserver.Error(w, r, http.StatusBadRequest, "EXPORT_TARGET_REQUIRED", "请先选择要导出的 Token", nil)
+		httpserver.Error(w, r, http.StatusBadRequest, "EXPORT_TARGET_REQUIRED", "请先选择要导出的 GPT账号", nil)
 		return
 	}
 	if len(request.IDs) > maxImportRows {
-		httpserver.Error(w, r, http.StatusBadRequest, "EXPORT_TOO_MANY_TARGETS", fmt.Sprintf("每次最多导出 %d 个 Token", maxImportRows), nil)
+		httpserver.Error(w, r, http.StatusBadRequest, "EXPORT_TOO_MANY_TARGETS", fmt.Sprintf("每次最多导出 %d 个 GPT账号", maxImportRows), nil)
 		return
 	}
 	ids := make([]string, 0, len(request.IDs))
@@ -248,7 +248,7 @@ func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(ids) == 0 {
-		httpserver.Error(w, r, http.StatusBadRequest, "EXPORT_TARGET_REQUIRED", "请先选择要导出的 Token", nil)
+		httpserver.Error(w, r, http.StatusBadRequest, "EXPORT_TARGET_REQUIRED", "请先选择要导出的 GPT账号", nil)
 		return
 	}
 	tokensByID, err := h.service.AccessTokensByIDs(r.Context(), ids)
@@ -263,7 +263,7 @@ func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(tokens) != len(ids) {
-		httpserver.Error(w, r, http.StatusNotFound, "TOKEN_NOT_FOUND", "部分选中的 Token 已不存在，请刷新后重试", nil)
+		httpserver.Error(w, r, http.StatusNotFound, "TOKEN_NOT_FOUND", "部分选中的 GPT账号已不存在，请刷新后重试", nil)
 		return
 	}
 	content := []byte(strings.Join(tokens, "\r\n"))
@@ -274,17 +274,17 @@ func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(content)
-	h.log(r, "token_export", "", fmt.Sprintf("导出 %d 个选中 Token 的 Access Token", len(tokens)))
+	h.log(r, "token_export", "", fmt.Sprintf("导出 %d 个选中 GPT账号的 Access Token", len(tokens)))
 }
 
 func handleError(w http.ResponseWriter, r *http.Request, err error, message string) {
 	switch {
 	case IsNotFound(err):
-		httpserver.Error(w, r, http.StatusNotFound, "TOKEN_NOT_FOUND", "Token 不存在", nil)
+		httpserver.Error(w, r, http.StatusNotFound, "TOKEN_NOT_FOUND", "GPT账号不存在", nil)
 	case errors.Is(err, ErrVersionConflict):
 		httpserver.Error(w, r, http.StatusConflict, "VERSION_CONFLICT", "记录已被其他操作修改，请刷新后重试", nil)
 	case IsUniqueError(err):
-		httpserver.Error(w, r, http.StatusConflict, "TOKEN_DUPLICATE", "Token 或 Session Token 已存在", nil)
+		httpserver.Error(w, r, http.StatusConflict, "TOKEN_DUPLICATE", "Access Token 或 Session Token 已存在", nil)
 	default:
 		httpserver.ReportError(w, r, err, ErrorCode(err), message)
 	}

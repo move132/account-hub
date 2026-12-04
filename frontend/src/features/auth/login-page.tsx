@@ -20,7 +20,7 @@ const loginInputClassName =
   "!h-10 !rounded-lg !pl-10 !text-sm transition-[border-color,box-shadow] focus:!border-app-primary focus:!ring-[3px] focus:!ring-app-primary/10 focus-visible:!outline-none";
 
 const accountConnections = [
-  { title: "GPT 账号", caption: "ACCESS TOKENS", icon: KeyRound, position: "left-0 top-[92px]", tone: "bg-app-info/10 text-app-info" },
+  { title: "GPT账号", caption: "ACCESS TOKENS", icon: KeyRound, position: "left-0 top-[92px]", tone: "bg-app-info/10 text-app-info" },
   { title: "即梦账号", caption: "CREATIVE SPACE", icon: Layers, position: "right-0 top-3", tone: "bg-app-primary/10 text-app-primary" },
   { title: "自动刷新", caption: "ALWAYS IN SYNC", icon: RefreshCw, position: "bottom-6 right-1.5", tone: "bg-app-primary/10 text-app-primary" },
 ];
@@ -100,7 +100,7 @@ export function LoginPage() {
             <span className="text-app-primary">掌控全局。</span>
           </h1>
           <p className="mt-4 hidden text-[12px] leading-[1.9] text-app-subtle sm:block lg:mt-[22px] lg:text-[14px]">
-            Token、账号与自动化任务，<br className="hidden lg:block" />
+            GPT账号、即梦账号与自动化任务，<br className="hidden lg:block" />
             在一个工作台里有序运转。
           </p>
 
