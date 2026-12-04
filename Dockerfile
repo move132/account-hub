@@ -1,9 +1,11 @@
 FROM node:24-alpine AS web-build
 WORKDIR /src/frontend
-COPY frontend/package.json ./
-RUN npm ci --ignore-scripts
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN corepack enable pnpm
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY frontend/ ./
-RUN npm run build
+RUN pnpm run build
 
 FROM golang:1.26-alpine AS go-build
 WORKDIR /src/backend
