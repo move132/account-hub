@@ -68,7 +68,7 @@ func ToView(record Record) View {
 		Note: record.Note, NextRefreshAt: record.NextRefreshAt,
 		LastCheckedAt: record.LastCheckedAt, LastRefreshedAt: record.LastRefreshedAt,
 		LastErrorCode: record.LastErrorCode, LastErrorMessage: record.LastErrorMessage,
-		Version: record.Version, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
+		CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
 	}
 }
 
@@ -356,8 +356,8 @@ func label(record Record) string {
 
 func IsNotFound(err error) bool { return errors.Is(err, ErrNotFound) || errors.Is(err, sql.ErrNoRows) }
 func ErrorCode(err error) string {
-	if errors.Is(err, ErrVersionConflict) {
-		return "VERSION_CONFLICT"
+	if errors.Is(err, ErrCredentialConflict) {
+		return "CREDENTIAL_CONFLICT"
 	}
 	if errors.Is(err, ErrEmailConflict) {
 		return "TOKEN_EMAIL_CONFLICT"
@@ -373,7 +373,7 @@ func ErrorCode(err error) string {
 	case apperror.Validation:
 		return "VALIDATION_FAILED"
 	case apperror.Conflict:
-		return "VERSION_CONFLICT"
+		return "CONFLICT"
 	default:
 		return "INTERNAL_ERROR"
 	}

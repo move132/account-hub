@@ -39,8 +39,8 @@ export function createDreaminaAccount(form: DreaminaFormValues) {
   return api("/api/v1/dreamina/accounts", { method: "POST", headers: idempotent(), ...jsonBody(form) });
 }
 
-export function updateDreaminaAccount(id: string, version: number, form: DreaminaFormValues) {
-  const payload: Record<string, unknown> = { email: form.email, status: form.status, note: form.note, version };
+export function updateDreaminaAccount(id: string, form: DreaminaFormValues) {
+  const payload: Record<string, unknown> = { email: form.email, status: form.status, note: form.note };
   if (form.password) payload.password = form.password;
   if (form.session_id) payload.session_id = form.session_id;
   return api(accountPath(id), { method: "PATCH", ...jsonBody(payload) });

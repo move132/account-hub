@@ -14,7 +14,7 @@ import (
 
 var ErrNotFound = apperror.Wrap(apperror.NotFound, "账号不存在", sql.ErrNoRows)
 
-var ErrVersionConflict = apperror.New(apperror.Conflict, "记录已被其他操作修改，请刷新后重试")
+var ErrCredentialConflict = apperror.New(apperror.Conflict, "凭据已被其他操作更新，请重试")
 
 var ErrEmailConflict = apperror.New(apperror.Conflict, "该邮箱存在多个 GPT账号，请使用列表或按 ID 查询")
 
@@ -25,7 +25,7 @@ func NewRepository(db *sql.DB) *Repository { return &Repository{db: db} }
 const tokenColumns = `id, name, email, access_token, session_token, COALESCE(access_expires_at, ''),
     status, check_state, note, next_refresh_at, last_checked_at,
     last_refreshed_at, COALESCE(last_error_code, ''), COALESCE(last_error_message, ''),
-    version, created_at, updated_at, credential_version, refresh_failures`
+    created_at, updated_at, credential_version, refresh_failures`
 
 type scanner interface{ Scan(...any) error }
 
@@ -35,7 +35,7 @@ func scanRecord(row scanner) (Record, error) {
 	err := row.Scan(&record.ID, &record.Name, &record.Email, &record.AccessToken, &record.SessionToken,
 		&record.AccessExpiresAt, &record.Status, &record.CheckState,
 		&record.Note, &next, &checked, &refreshed, &record.LastErrorCode,
-		&record.LastErrorMessage, &record.Version, &record.CreatedAt, &record.UpdatedAt, &record.CredentialVersion, &record.RefreshFailures)
+		&record.LastErrorMessage, &record.CreatedAt, &record.UpdatedAt, &record.CredentialVersion, &record.RefreshFailures)
 	if next.Valid {
 		record.NextRefreshAt = &next.Int64
 	}
@@ -264,9 +264,6 @@ func (r *Repository) AccessTokensByIDs(ctx context.Context, ids []string) (map[s
 }
 
 func (r *Repository) Update(ctx context.Context, id string, input UpdateInput) (Record, error) {
-	if input.Version < 1 {
-		return Record{}, ErrVersionConflict
-	}
 	sets := make([]string, 0)
 	args := make([]any, 0)
 	appendValue := func(column string, value any) {
@@ -309,15 +306,15 @@ func (r *Repository) Update(ctx context.Context, id string, input UpdateInput) (
 	if credentialsChanged {
 		sets = append(sets, "credential_version = credential_version + 1", "refresh_failures = 0", "check_state = 'unchecked'", "last_checked_at = NULL", "last_error_code = NULL", "last_error_message = NULL")
 	}
-	sets = append(sets, "version = version + 1", "updated_at = ?")
-	args = append(args, time.Now().UTC().UnixMilli(), id, input.Version)
-	result, err := r.db.ExecContext(ctx, "UPDATE tokens SET "+strings.Join(sets, ", ")+" WHERE id = ? AND version = ?", args...)
+	sets = append(sets, "updated_at = ?")
+	args = append(args, time.Now().UTC().UnixMilli(), id)
+	result, err := r.db.ExecContext(ctx, "UPDATE tokens SET "+strings.Join(sets, ", ")+" WHERE id = ?", args...)
 	if err != nil {
 		return Record{}, err
 	}
 	changed, _ := result.RowsAffected()
 	if changed == 0 {
-		return Record{}, ErrVersionConflict
+		return Record{}, ErrNotFound
 	}
 	return r.Get(ctx, id)
 }
@@ -400,7 +397,7 @@ func (r *Repository) SetStatus(ctx context.Context, id, status string) error {
 	if status != "enabled" && status != "disabled" {
 		return apperror.New(apperror.Validation, "invalid status")
 	}
-	result, err := r.db.ExecContext(ctx, "UPDATE tokens SET status = ?, version = version + 1, updated_at = ? WHERE id = ?", status, time.Now().UTC().UnixMilli(), id)
+	result, err := r.db.ExecContext(ctx, "UPDATE tokens SET status = ?, updated_at = ? WHERE id = ?", status, time.Now().UTC().UnixMilli(), id)
 	if err != nil {
 		return err
 	}

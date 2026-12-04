@@ -55,13 +55,12 @@ export function createToken(form: TokenFormValues) {
   });
 }
 
-export function updateToken(id: string, version: number, form: TokenFormValues) {
+export function updateToken(id: string, form: TokenFormValues) {
   const payload: Record<string, unknown> = {
     name: form.name,
     email: form.email,
     status: form.status,
     note: form.note,
-    version,
   };
   if (form.access_token) payload.access_token = form.access_token;
   if (form.session_token) payload.session_token = form.session_token;

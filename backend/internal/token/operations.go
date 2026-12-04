@@ -30,7 +30,7 @@ func (r *Repository) completeOperation(ctx context.Context, record Record, attem
 		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM tokens WHERE id = ?", record.ID).Scan(&exists); err != nil {
 			return Record{}, err
 		}
-		return Record{}, ErrVersionConflict
+		return Record{}, ErrCredentialConflict
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO token_refresh_attempts
  (id, token_id, target_label, operation, status, error_code, error_message, started_at, completed_at, operation_key)
@@ -54,21 +54,21 @@ func (r *Repository) CompleteCheck(ctx context.Context, record Record, state, va
 	return r.completeOperation(ctx, record, attempt, `check_state = ?,
  email = CASE WHEN ? <> '' THEN ? ELSE email END,
  last_checked_at = ?, last_error_code = NULLIF(?, ''), last_error_message = NULLIF(?, ''),
- version = version + 1, updated_at = ?`, state, value, value, now, code, message, now)
+ updated_at = ?`, state, value, value, now, code, message, now)
 }
 
 func (r *Repository) CompleteRefresh(ctx context.Context, record Record, result RefreshResult, profile Profile, next int64, attempt Attempt) (Record, error) {
 	now := *attempt.CompletedAt
 	if attempt.Status == "failed" {
 		return r.completeOperation(ctx, record, attempt, `next_refresh_at = ?, last_error_code = NULLIF(?, ''),
-  last_error_message = NULLIF(?, ''), refresh_failures = refresh_failures + 1, version = version + 1, updated_at = ?`,
+  last_error_message = NULLIF(?, ''), refresh_failures = refresh_failures + 1, updated_at = ?`,
 			next, attempt.ErrorCode, attempt.ErrorMessage, now)
 	}
 	return r.completeOperation(ctx, record, attempt, `access_token = ?, session_token = ?,
  access_expires_at = NULLIF(?, ''), email = CASE WHEN ? <> '' THEN ? ELSE email END,
  check_state = 'valid', last_refreshed_at = ?, last_checked_at = ?, next_refresh_at = ?,
  last_error_code = NULL, last_error_message = NULL, refresh_failures = 0, credential_version = credential_version + 1,
- version = version + 1, updated_at = ?`,
+ updated_at = ?`,
 		result.AccessToken, result.SessionToken, result.Expires, profile.Email, profile.Email, now, now, next, now)
 }
 

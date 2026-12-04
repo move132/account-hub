@@ -39,7 +39,7 @@ export function DreaminaFormDialog({
     event.preventDefault();
     setSaving(true);
     try {
-      if (editing) await updateDreaminaAccount(editing.id, editing.version, form);
+      if (editing) await updateDreaminaAccount(editing.id, form);
       else await createDreaminaAccount(form);
       onOpenChange(false);
       notify(editing ? "即梦账号已更新" : "即梦账号已创建");

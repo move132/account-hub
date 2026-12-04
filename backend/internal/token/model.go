@@ -17,7 +17,6 @@ type Record struct {
 	LastRefreshedAt   *int64
 	LastErrorCode     string
 	LastErrorMessage  string
-	Version           int
 	CreatedAt         int64
 	UpdatedAt         int64
 }
@@ -38,7 +37,6 @@ type View struct {
 	LastRefreshedAt    *int64 `json:"last_refreshed_at,omitempty"`
 	LastErrorCode      string `json:"last_error_code,omitempty"`
 	LastErrorMessage   string `json:"last_error_message,omitempty"`
-	Version            int    `json:"version"`
 	CreatedAt          int64  `json:"created_at"`
 	UpdatedAt          int64  `json:"updated_at"`
 }
@@ -67,7 +65,6 @@ type UpdateInput struct {
 	AccessExpiresAt *string `json:"access_expires_at"`
 	Status          *string `json:"status"`
 	Note            *string `json:"note"`
-	Version         int     `json:"version"`
 }
 
 type ListFilter struct {

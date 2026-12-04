@@ -332,8 +332,8 @@ func handleError(w http.ResponseWriter, r *http.Request, err error, message stri
 	switch {
 	case IsNotFound(err):
 		httpserver.Error(w, r, http.StatusNotFound, "DREAMINA_NOT_FOUND", "即梦账号不存在", nil)
-	case errors.Is(err, ErrVersionConflict):
-		httpserver.Error(w, r, http.StatusConflict, "VERSION_CONFLICT", "记录已被其他操作修改，请刷新后重试", nil)
+	case errors.Is(err, ErrCredentialConflict):
+		httpserver.Error(w, r, http.StatusConflict, "CREDENTIAL_CONFLICT", "凭据已被其他操作更新，请重试", nil)
 	case IsUniqueError(err):
 		httpserver.Error(w, r, http.StatusConflict, "DREAMINA_DUPLICATE", "Session ID 已存在", nil)
 	default:

@@ -55,7 +55,7 @@ export function TokenFormDialog({
     setSaving(true);
     try {
       if (editing) {
-        await updateToken(editing.id, editing.version, form);
+        await updateToken(editing.id, form);
       } else {
         await createToken(form);
       }

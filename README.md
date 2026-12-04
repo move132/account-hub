@@ -192,12 +192,10 @@ curl -sS -X POST "$BASE_URL/api/v1/tokens" \
 
 
 # 4. 修改账号
-# 将 version 改成详情接口 data.token.version 返回的最新值
 curl -sS -X PATCH "$BASE_URL/api/v1/tokens/$TOKEN_ID" \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
   --data-raw '{
-    "version": 1,
     "name": "修改后的账号名称",
     "status": "enabled",
     "note": "通过API更新"
@@ -226,7 +224,7 @@ curl -sS -X DELETE "$BASE_URL/api/v1/tokens/$TOKEN_ID" \
 
 - 请求头的 API Key 是 Account Hub 调用凭证，请求体的 `access_token` 和 `session_token` 是被管理账号的凭据。
 - 新增账号时 `access_token` 必填，`session_token` 可省略；创建成功返回 `201`，从 `data.token.id` 获取账号 ID。
-- 修改账号时 `version` 必填，使用详情接口 `data.token.version` 返回的最新值；其他字段按需提交，版本冲突返回 `409`。禁用账号可提交 `"status": "disabled"`。
+- 修改账号时字段按需提交，省略则保持原值；禁用账号可提交 `"status": "disabled"`；账号不存在返回 `404`。
 - 新增、检查和刷新支持可选的 `Idempotency-Key`。同一次操作重试时沿用相同值和请求内容；发起新操作时换一个值。每个 API Key 的幂等记录相互隔离。
 - 列表和详情返回脱敏凭据。
 

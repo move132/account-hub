@@ -16,7 +16,6 @@ export interface DreaminaView {
   last_refreshed_at?: number;
   last_error_code?: string;
   last_error_message?: string;
-  version: number;
   created_at: number;
   updated_at: number;
 }
