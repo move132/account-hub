@@ -5,79 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"testing"
 	"time"
 
-	"account-hub/internal/platform/upstream"
 	"account-hub/internal/settings"
+	dreaminasdk "account-hub/pkg/dreamina"
+	"account-hub/pkg/upstream"
 )
-
-func TestAssetPaginationAcceptsProviderRepresentations(t *testing.T) {
-	cases := []struct {
-		name     string
-		offset   int
-		next     any
-		more     any
-		wantNext int
-		wantMore bool
-	}{
-		{"numeric", 10, float64(12), true, 12, true},
-		{"large_number", 0, float64(1_000_000), true, 1_000_000, true},
-		{"timestamp_cursor", 0, float64(1_777_777_777_777), float64(1), 1_777_777_777_777, true},
-		{"descending_cursor", 200, float64(100), true, 100, true},
-		{"number_string", 0, "1000000", "true", 1_000_000, true},
-		{"json_number", 0, json.Number("1000000"), json.Number("1"), 1_000_000, true},
-		{"null", 10, nil, nil, 11, false},
-		{"empty", 10, "", "", 11, false},
-		{"false_string", 10, "12", "false", 12, false},
-		{"zero_string", 10, "12", "0", 12, false},
-		{"one_string", 10, "12", "1", 12, true},
-		{"whitespace", 10, " 12 ", " true ", 12, true},
-		{"integer", 10, 12, 1, 12, true},
-		{"terminal_sentinel", 10, float64(-1), false, 11, false},
-		{"fractional_optional_offset", 10, 12.5, false, 11, false},
-		{"unknown_optional_metadata", 10, []any{}, map[string]any{}, 11, false},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			entries := []any{map[string]any{"id": "a1", "provider_field": "preserved"}}
-			raw := map[string]any{"asset_list": entries, "next_offset": test.next, "has_more": test.more, "extra": "preserved"}
-			original := map[string]any{"asset_list": entries, "next_offset": test.next, "has_more": test.more, "extra": "preserved"}
-			page, err := normalizeAssetPage(raw, test.offset)
-			if err != nil {
-				t.Fatalf("valid assets rejected: %v", err)
-			}
-			if page.NextOffset != test.wantNext || page.HasMore != test.wantMore || len(page.Items) != 1 {
-				t.Fatalf("page=%+v want next=%d more=%t", page, test.wantNext, test.wantMore)
-			}
-			legacy, ok := page.Legacy.(map[string]any)
-			if !ok || legacy["next_offset"] != test.wantNext || legacy["has_more"] != test.wantMore || !reflect.DeepEqual(legacy["asset_list"], entries) || legacy["extra"] != "preserved" {
-				t.Fatalf("legacy pagination does not match normalized page: %#v", page.Legacy)
-			}
-			if !reflect.DeepEqual(raw, original) {
-				t.Fatal("normalizing a page mutated the provider payload")
-			}
-		})
-	}
-}
-
-func TestAssetPaginationMissingMetadataAndInvalidContent(t *testing.T) {
-	page, err := normalizeAssetPage(map[string]any{"asset_list": []any{}}, 20)
-	if err != nil || page.NextOffset != 20 || page.HasMore {
-		t.Fatalf("empty page: %+v %v", page, err)
-	}
-	for _, raw := range []any{
-		nil,
-		map[string]any{"error": "failed"},
-		map[string]any{"asset_list": "invalid"},
-		map[string]any{"asset_list": []any{"invalid"}},
-	} {
-		if _, err := normalizeAssetPage(raw, 0); err == nil {
-			t.Fatalf("invalid content accepted: %#v", raw)
-		}
-	}
-}
 
 func TestAssetsHTTPNormalizesActualJSONPagination(t *testing.T) {
 	cases := []struct {
@@ -101,7 +35,7 @@ func TestAssetsHTTPNormalizesActualJSONPagination(t *testing.T) {
 			db, _, service := operationFixture(t, controlledClient{})
 			client := upstream.NewClient(settings.NewRepository(db), time.Second, 0)
 			defer client.CloseIdleConnections()
-			service.client = NewClientWithBases(client, upstreamServer.URL, upstreamServer.URL, upstreamServer.URL, "Asia/Shanghai")
+			service.client = dreaminasdk.NewClientWithBases(client, upstreamServer.URL, upstreamServer.URL, upstreamServer.URL, "Asia/Shanghai")
 			account, err := service.Create(context.Background(), CreateInput{Email: "assets@example.com", Password: "test-password", SessionID: "test-session"})
 			if err != nil {
 				t.Fatal(err)

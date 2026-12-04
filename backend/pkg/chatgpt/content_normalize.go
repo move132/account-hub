@@ -1,4 +1,4 @@
-package token
+package chatgpt
 
 import (
 	"encoding/json"

@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"account-hub/internal/platform/apperror"
+	"account-hub/pkg/apperror"
 )
 
 type identifierGatewayStub struct {
@@ -77,7 +77,7 @@ func TestContentIdentifiersValidatedBeforeGateway(t *testing.T) {
 
 func TestContentHandlerMalformedIdentifiersReturnBadRequest(t *testing.T) {
 	var calls atomic.Int32
-	_, handler, record := contentClientFixture(t, func(w http.ResponseWriter, _ *http.Request) {
+	handler, record := contentHandlerFixture(t, func(w http.ResponseWriter, _ *http.Request) {
 		calls.Add(1)
 		w.WriteHeader(http.StatusInternalServerError)
 	})

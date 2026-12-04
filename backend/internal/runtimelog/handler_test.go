@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"account-hub/internal/auth"
-	"account-hub/internal/platform/httpserver"
-	"account-hub/internal/platform/logging"
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/internal/storage"
+	"account-hub/pkg/httpserver"
+	"account-hub/pkg/logging"
 )
 
 type streamFixture struct {
@@ -31,7 +31,7 @@ type streamFixture struct {
 
 func newStreamFixture(t *testing.T) *streamFixture {
 	t.Helper()
-	db, err := platformsqlite.Open(context.Background(), filepath.Join(t.TempDir(), "logs.db"))
+	db, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "logs.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

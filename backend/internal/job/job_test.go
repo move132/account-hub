@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/internal/storage"
 )
 
 func TestManagerExecutesAndReplaysIdempotentJob(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestManagerExecutesAndReplaysIdempotentJob(t *testing.T) {
 func TestManagerRecoversRunningItemAfterRestart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestManagerRecoversRunningItemAfterRestart(t *testing.T) {
 
 func TestManagerDeletesOnlyFinishedJobs(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestManagerDeletesOnlyFinishedJobs(t *testing.T) {
 
 func TestManagerDeleteManyIsAtomic(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

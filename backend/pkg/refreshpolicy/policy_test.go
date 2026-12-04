@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"account-hub/internal/platform/upstream"
+	"account-hub/pkg/upstream"
 )
 
 func TestFailureBackoff(t *testing.T) {

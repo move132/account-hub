@@ -6,18 +6,17 @@ import (
 	"sync"
 
 	"account-hub/internal/audit"
-	"account-hub/internal/platform/apperror"
+	"account-hub/internal/storage"
+	"account-hub/pkg/apperror"
 	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
-
-	platformsqlite "account-hub/internal/platform/sqlite"
 )
 
 func TestDefaultsAndValidation(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +55,7 @@ func TestDefaultsAndValidation(t *testing.T) {
 
 func TestCleanupHistory(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +132,7 @@ func countRows(t *testing.T, db *sql.DB, table string) int {
 
 func TestUpdateRollsBackConfigurationAndEffects(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +146,7 @@ func TestUpdateRollsBackConfigurationAndEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	failure := errors.New("effect unavailable")
-	service := NewService(repository, func(ctx context.Context, tx platformsqlite.DBTX, change Change) error {
+	service := NewService(repository, func(ctx context.Context, tx storage.DBTX, change Change) error {
 		if !change.Keys["proxy_url"] || change.After.Proxy.URL != "http://localhost:8080" {
 			t.Fatal("change does not describe the request")
 		}
@@ -175,7 +174,7 @@ func TestUpdateRollsBackConfigurationAndEffects(t *testing.T) {
 
 func TestConcurrentUpdatesPreserveProxyInvariant(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +230,7 @@ func TestConcurrentUpdatesPreserveProxyInvariant(t *testing.T) {
 
 func TestRuntimeSnapshotDoesNotQueryDatabaseAfterPublication(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +250,7 @@ func TestRuntimeSnapshotDoesNotQueryDatabaseAfterPublication(t *testing.T) {
 
 func TestAuditFailureRollsBackSettings(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +285,7 @@ func TestAuditFailureRollsBackSettings(t *testing.T) {
 
 func TestCleanupPreservesOperationMarkerUntilJobIsRemoved(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

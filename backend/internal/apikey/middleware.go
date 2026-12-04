@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/httpserver"
-	"account-hub/internal/platform/principal"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/httpserver"
+	"account-hub/pkg/principal"
 )
 
 type Authenticator interface {

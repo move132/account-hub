@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"account-hub/internal/platform/upstream"
+	"account-hub/pkg/upstream"
 )
 
 // NextDeadline separates the normal refresh cadence from transient failures.

@@ -10,8 +10,8 @@ import (
 	"account-hub/internal/audit"
 	"account-hub/internal/auth"
 	"account-hub/internal/idempotency"
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/httpserver"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/httpserver"
 )
 
 type Handler struct {

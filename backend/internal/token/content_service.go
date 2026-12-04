@@ -5,7 +5,8 @@ import (
 	"errors"
 	"strings"
 
-	"account-hub/internal/platform/apperror"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/chatgpt"
 )
 
 var ErrMissingAccessToken = apperror.New(apperror.Validation, "该账号没有 Access Token")
@@ -66,7 +67,7 @@ func (s *ContentService) Files(ctx context.Context, id, cursor string) (LibraryP
 }
 
 func (s *ContentService) DeleteFiles(ctx context.Context, id string, files []DeleteLibraryFile) (LibraryDeleteResult, error) {
-	if err := validateLibraryDeletion(files); err != nil {
+	if err := chatgpt.ValidateLibraryDeletion(files); err != nil {
 		return LibraryDeleteResult{}, apperror.Wrap(apperror.Validation, err.Error(), err)
 	}
 	credential, err := s.credential(ctx, id)
@@ -88,7 +89,7 @@ func (s *ContentService) Conversations(ctx context.Context, id string, offset, l
 }
 
 func (s *ContentService) Conversation(ctx context.Context, id, conversationID string) (ConversationDetail, error) {
-	if !conversationIDPattern.MatchString(conversationID) {
+	if !chatgpt.ValidConversationID(conversationID) {
 		return ConversationDetail{}, apperror.New(apperror.Validation, "会话 ID 格式错误")
 	}
 	credential, err := s.credential(ctx, id)
@@ -99,7 +100,7 @@ func (s *ContentService) Conversation(ctx context.Context, id, conversationID st
 }
 
 func (s *ContentService) Image(ctx context.Context, id, fileID string) (ContentImage, error) {
-	if !fileIDPattern.MatchString(fileID) || len(fileID) > 256 {
+	if !chatgpt.ValidFileID(fileID) {
 		return ContentImage{}, apperror.New(apperror.Validation, "文件 ID 格式错误")
 	}
 	credential, err := s.credential(ctx, id)

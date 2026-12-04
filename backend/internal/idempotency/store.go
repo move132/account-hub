@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"account-hub/internal/platform/security"
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/pkg/security"
+	"account-hub/pkg/sqlite"
 )
 
 var (
@@ -48,7 +48,7 @@ func NormalizeKey(key string) (string, error) {
 	return key, nil
 }
 
-func lookup(ctx context.Context, db platformsqlite.DBTX, request Request) (Record, bool, error) {
+func lookup(ctx context.Context, db sqlite.DBTX, request Request) (Record, bool, error) {
 	record := Record{Request: request}
 	var hash, headers string
 	err := db.QueryRowContext(ctx, `SELECT request_hash, state, owner_token, status_code,
@@ -136,7 +136,7 @@ func (s *Store) PutTx(ctx context.Context, tx *sql.Tx, request Request, result R
 		now.Add(24*time.Hour).UnixMilli(), now.UnixMilli(), result.ResourceType, result.ResourceID, string(headers))
 	return err
 }
-func complete(ctx context.Context, db platformsqlite.DBTX, record Record, result Result) error {
+func complete(ctx context.Context, db sqlite.DBTX, record Record, result Result) error {
 	headers, err := json.Marshal(result.Headers)
 	if err != nil {
 		return err

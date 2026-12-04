@@ -1,4 +1,4 @@
-package token
+package chatgpt
 
 import (
 	"bytes"
@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"account-hub/internal/platform/upstream"
+	"account-hub/pkg/upstream"
 )
 
 const maxContentJSON = 16 << 20
@@ -25,6 +25,14 @@ const maxContentImage = 10 << 20
 var fileIDPattern = regexp.MustCompile(`^file_[a-zA-Z0-9]+$`)
 var libraryIDPattern = regexp.MustCompile(`^libfile_[a-zA-Z0-9_-]+$`)
 var conversationIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,200}$`)
+
+func ValidConversationID(id string) bool {
+	return conversationIDPattern.MatchString(id)
+}
+
+func ValidFileID(fileID string) bool {
+	return fileIDPattern.MatchString(fileID) && len(fileID) <= 256
+}
 
 func invalidContent(message string) error {
 	return &upstream.Error{Code: upstream.InvalidResponse, Message: message}
@@ -152,13 +160,13 @@ func (c *Client) LibraryFiles(ctx context.Context, accessToken, cursor string) (
 	return result, nil
 }
 
-func validateLibraryDeletion(files []DeleteLibraryFile) error {
+func ValidateLibraryDeletion(files []DeleteLibraryFile) error {
 	if len(files) == 0 || len(files) > 100 {
 		return errors.New("请选择 1 至 100 张图片")
 	}
 	seen := make(map[string]bool, len(files))
 	for _, file := range files {
-		if !libraryIDPattern.MatchString(file.LibraryFileID) || len(file.LibraryFileID) > 256 || !fileIDPattern.MatchString(file.FileID) || len(file.FileID) > 256 || strings.TrimSpace(file.ParentDirectoryID) == "" || len(file.ParentDirectoryID) > 256 || strings.TrimSpace(file.FileName) == "" || len(file.FileName) > 4096 {
+		if !libraryIDPattern.MatchString(file.LibraryFileID) || len(file.LibraryFileID) > 256 || !ValidFileID(file.FileID) || strings.TrimSpace(file.ParentDirectoryID) == "" || len(file.ParentDirectoryID) > 256 || strings.TrimSpace(file.FileName) == "" || len(file.FileName) > 4096 {
 			return errors.New("图片删除参数不完整或格式错误")
 		}
 		if seen[file.LibraryFileID] {
@@ -170,7 +178,7 @@ func validateLibraryDeletion(files []DeleteLibraryFile) error {
 }
 
 func (c *Client) DeleteLibraryFiles(ctx context.Context, accessToken string, files []DeleteLibraryFile) (LibraryDeleteResult, error) {
-	if err := validateLibraryDeletion(files); err != nil {
+	if err := ValidateLibraryDeletion(files); err != nil {
 		return LibraryDeleteResult{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
@@ -266,7 +274,7 @@ func (c *Client) Conversations(ctx context.Context, accessToken string, offset, 
 }
 
 func (c *Client) Conversation(ctx context.Context, accessToken, id string) (ConversationDetail, error) {
-	if !conversationIDPattern.MatchString(id) {
+	if !ValidConversationID(id) {
 		return ConversationDetail{}, errors.New("会话 ID 格式错误")
 	}
 	response, err := c.contentRequest(ctx, accessToken, http.MethodGet, "/backend-api/conversation/"+url.PathEscape(id), nil, "/")
@@ -281,7 +289,7 @@ func (c *Client) Conversation(ctx context.Context, accessToken, id string) (Conv
 }
 
 func (c *Client) ContentImage(ctx context.Context, accessToken, fileID string) (ContentImage, error) {
-	if !fileIDPattern.MatchString(fileID) || len(fileID) > 256 {
+	if !ValidFileID(fileID) {
 		return ContentImage{}, errors.New("文件 ID 格式错误")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)

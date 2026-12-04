@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"account-hub/internal/audit"
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/netconfig"
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/netconfig"
+	"account-hub/pkg/sqlite"
 )
 
 type Kind string
@@ -73,7 +73,7 @@ type Change struct {
 }
 
 // ChangeEffect joins configuration changes in the same transaction. It must use tx, not a separate DB connection.
-type ChangeEffect func(ctx context.Context, tx platformsqlite.DBTX, change Change) error
+type ChangeEffect func(ctx context.Context, tx sqlite.DBTX, change Change) error
 
 type Repository struct {
 	db       *sql.DB
@@ -119,7 +119,7 @@ func (r *Repository) List(ctx context.Context) ([]Item, error) {
 	return list(ctx, r.db)
 }
 
-func list(ctx context.Context, db platformsqlite.DBTX) ([]Item, error) {
+func list(ctx context.Context, db sqlite.DBTX) ([]Item, error) {
 	rows, err := db.QueryContext(ctx, "SELECT key, value, value_type FROM settings ORDER BY key")
 	if err != nil {
 		return nil, err
@@ -192,7 +192,7 @@ func (s *Service) WithAudit(repository *audit.Repository) *Service { s.audit = r
 func (s *Service) Update(ctx context.Context, updates map[string]any) ([]Item, error) {
 	effects := s.effects
 	if s.audit != nil {
-		effects = append(append([]ChangeEffect(nil), effects...), func(ctx context.Context, tx platformsqlite.DBTX, _ Change) error {
+		effects = append(append([]ChangeEffect(nil), effects...), func(ctx context.Context, tx sqlite.DBTX, _ Change) error {
 			entry, ok := audit.EntryFromContext(ctx)
 			if !ok {
 				entry = audit.Entry{Action: "settings_update", TargetKind: "settings", Summary: "更新系统设置"}

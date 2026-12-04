@@ -19,7 +19,7 @@ func TestClaimDecisionScalarCompatibility(t *testing.T) {
 					if nested {
 						raw = map[string]any{"data": raw}
 					}
-					decision := normalizeClaimDecision(raw)
+					decision := NormalizeClaimDecision(raw)
 					if decision.Status != ClaimConfirmed || decision.Reason != "confirmed" {
 						t.Fatalf("decision=%+v", decision)
 					}
@@ -31,15 +31,15 @@ func TestClaimDecisionScalarCompatibility(t *testing.T) {
 		"bool": false, "float": float64(0), "int": 0, "int64": int64(0), "json": json.Number("0"), "string-number": "0", "string-false": "false", "string-case-space": " FALSE ",
 	} {
 		t.Run(name+"/false", func(t *testing.T) {
-			decision := normalizeClaimDecision(map[string]any{"success": falsehood})
+			decision := NormalizeClaimDecision(map[string]any{"success": falsehood})
 			if decision.Status != ClaimRejected {
 				t.Fatalf("explicit false success: %+v", decision)
 			}
-			decision = normalizeClaimDecision(map[string]any{"received": falsehood})
+			decision = NormalizeClaimDecision(map[string]any{"received": falsehood})
 			if decision.Status != ClaimUnconfirmed {
 				t.Fatalf("false received alone: %+v", decision)
 			}
-			decision = normalizeClaimDecision(map[string]any{"ret": 3001, "data": map[string]any{"received": falsehood}})
+			decision = NormalizeClaimDecision(map[string]any{"ret": 3001, "data": map[string]any{"received": falsehood}})
 			if decision.Status != ClaimAlreadyReceived {
 				t.Fatalf("legacy already claimed: %+v", decision)
 			}
@@ -88,7 +88,7 @@ func TestClaimDecisionBusinessCodesAndRejections(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := normalizeClaimDecision(test.raw)
+			got := NormalizeClaimDecision(test.raw)
 			want := ClaimDecision{Status: test.status, ProviderCode: test.code, Reason: test.reason}
 			if got != want {
 				t.Fatalf("got=%+v want=%+v", got, want)
@@ -97,7 +97,7 @@ func TestClaimDecisionBusinessCodesAndRejections(t *testing.T) {
 	}
 	for name, value := range map[string]any{"absent": nil, "false": false, "zero": 0, "string false": "false", "empty string": "", "object": map[string]any{}, "array": []any{}} {
 		t.Run("empty error/"+name, func(t *testing.T) {
-			decision := normalizeClaimDecision(map[string]any{"ret": 0, "error": value})
+			decision := NormalizeClaimDecision(map[string]any{"ret": 0, "error": value})
 			if decision.Status != ClaimConfirmed {
 				t.Fatalf("empty error treated as rejection: %+v", decision)
 			}
@@ -125,7 +125,7 @@ func TestClaimDecisionConflictsRemainUnconfirmed(t *testing.T) {
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
-			decision := normalizeClaimDecision(raw)
+			decision := NormalizeClaimDecision(raw)
 			if decision.Status != ClaimUnconfirmed || decision.Reason != "conflicting_signals" {
 				t.Fatalf("conflicting signals collapsed: %+v", decision)
 			}
@@ -134,7 +134,7 @@ func TestClaimDecisionConflictsRemainUnconfirmed(t *testing.T) {
 	for _, raw := range []map[string]any{
 		{"ret": 0, "success": "unknown"}, {"ret": "UNRECOGNIZED", "success": true}, {"ret": 0.5}, {"ret": math.Inf(1)}, {"received": math.NaN()},
 	} {
-		decision := normalizeClaimDecision(raw)
+		decision := NormalizeClaimDecision(raw)
 		if decision.Status != ClaimUnconfirmed {
 			t.Fatalf("unknown encoding confirmed: %+v", decision)
 		}
@@ -143,7 +143,7 @@ func TestClaimDecisionConflictsRemainUnconfirmed(t *testing.T) {
 
 func TestClaimDecisionDiagnosticsAreSafeAndBounded(t *testing.T) {
 	for _, code := range []string{"private secret", "error<xml>", "中文", "line\nbreak", strings.Repeat("A", 65), "access=private"} {
-		decision := normalizeClaimDecision(map[string]any{"ret": code, "message": "private provider body"})
+		decision := NormalizeClaimDecision(map[string]any{"ret": code, "message": "private provider body"})
 		if decision.ProviderCode != "" {
 			t.Fatalf("unsafe code exposed: %q", decision.ProviderCode)
 		}
@@ -154,13 +154,13 @@ func TestClaimDecisionDiagnosticsAreSafeAndBounded(t *testing.T) {
 	}
 	raw := map[string]any{"ret": "ERR_1-2", "data": map[string]any{"received": "0"}, "message": "private provider body"}
 	before, _ := json.Marshal(raw)
-	decision := normalizeClaimDecision(raw)
+	decision := NormalizeClaimDecision(raw)
 	after, _ := json.Marshal(raw)
 	if decision.ProviderCode != "ERR_1-2" || !reflect.DeepEqual(before, after) {
 		t.Fatalf("diagnostics changed provider payload: %+v", decision)
 	}
 	for _, code := range []string{strings.Repeat("A", 64), "-42"} {
-		if decision := normalizeClaimDecision(map[string]any{"ret": code}); decision.ProviderCode != code {
+		if decision := NormalizeClaimDecision(map[string]any{"ret": code}); decision.ProviderCode != code {
 			t.Fatalf("safe code lost: %+v", decision)
 		}
 	}

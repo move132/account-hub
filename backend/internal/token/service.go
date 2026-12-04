@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/refreshpolicy"
-	"account-hub/internal/platform/security"
-	"account-hub/internal/platform/upstream"
 	"account-hub/internal/settings"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/refreshpolicy"
+	"account-hub/pkg/security"
+	"account-hub/pkg/upstream"
 )
 
 type SettingsReader interface {

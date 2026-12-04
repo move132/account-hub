@@ -20,12 +20,12 @@ import (
 
 	"account-hub/internal/audit"
 	"account-hub/internal/idempotency"
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/internal/storage"
 )
 
 func testManager(t *testing.T) (*Manager, *sql.DB) {
 	t.Helper()
-	db, err := platformsqlite.Open(context.Background(), filepath.Join(t.TempDir(), "jobs.db"))
+	db, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "jobs.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +396,7 @@ func BenchmarkJobList(b *testing.B) {
 	for _, size := range []int{100, 500} {
 		b.Run(fmt.Sprintf("rows_%d", size), func(b *testing.B) {
 			ctx := context.Background()
-			db, err := platformsqlite.Open(ctx, filepath.Join(b.TempDir(), "benchmark.db"))
+			db, err := storage.Open(ctx, filepath.Join(b.TempDir(), "benchmark.db"))
 			if err != nil {
 				b.Fatal(err)
 			}

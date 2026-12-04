@@ -12,10 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"account-hub/internal/platform/httpserver"
-	platformsqlite "account-hub/internal/platform/sqlite"
-	"account-hub/internal/platform/upstream"
 	"account-hub/internal/settings"
+	"account-hub/internal/storage"
+	"account-hub/pkg/chatgpt"
+	"account-hub/pkg/httpserver"
+	"account-hub/pkg/upstream"
 )
 
 func TestRefreshFailureIdentifiesUpstreamStage(t *testing.T) {
@@ -49,7 +50,7 @@ func TestRefreshFailureIdentifiesUpstreamStage(t *testing.T) {
 			}))
 			defer server.Close()
 			ctx := context.Background()
-			db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+			db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -61,7 +62,7 @@ func TestRefreshFailureIdentifiesUpstreamStage(t *testing.T) {
 			repository := NewRepository(db)
 			upstreamClient := upstream.NewBrowserClient(settingRepository, time.Second, 0)
 			defer upstreamClient.CloseIdleConnections()
-			client := NewClientWithBase(upstreamClient, server.URL)
+			client := chatgpt.NewClientWithBase(upstreamClient, server.URL)
 			service := NewService(repository, client, settingRepository)
 			created, err := service.Create(ctx, CreateInput{AccessToken: "private-old-access", SessionToken: "private-session"})
 			if err != nil {

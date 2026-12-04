@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"account-hub/internal/job"
-	"account-hub/internal/platform/apperror"
+	"account-hub/pkg/apperror"
 )
 
 type importJobsStub struct {

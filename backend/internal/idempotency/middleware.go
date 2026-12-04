@@ -11,8 +11,8 @@ import (
 	"net/http"
 	"time"
 
-	"account-hub/internal/platform/httpserver"
-	"account-hub/internal/platform/principal"
+	"account-hub/pkg/httpserver"
+	"account-hub/pkg/principal"
 )
 
 // Middleware adapts HTTP to Store. Application commands that own local writes

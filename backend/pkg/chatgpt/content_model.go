@@ -1,4 +1,4 @@
-package token
+package chatgpt
 
 type StorageBreakdown struct {
 	FileType  string `json:"file_type"`

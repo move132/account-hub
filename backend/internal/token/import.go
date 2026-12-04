@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"account-hub/internal/job"
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/security"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/security"
 )
 
 const maxImportRows = 10000

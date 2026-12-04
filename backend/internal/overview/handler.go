@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"account-hub/internal/platform/httpserver"
+	"account-hub/pkg/httpserver"
 )
 
 type counts struct {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"account-hub/internal/platform/apperror"
+	"account-hub/pkg/apperror"
 )
 
 type unavailableAuthenticator struct{}

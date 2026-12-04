@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"account-hub/internal/idempotency"
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/security"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/security"
 )
 
 var (

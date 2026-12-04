@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"account-hub/internal/platform/security"
+	"account-hub/pkg/security"
 )
 
 type apiKeyFixture struct {

@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"account-hub/internal/platform/netconfig"
+	"account-hub/pkg/netconfig"
 
 	xproxy "golang.org/x/net/proxy"
 )
@@ -52,6 +52,22 @@ type ProxyConfigProvider interface {
 	ProxyConfig(context.Context) (netconfig.Proxy, error)
 }
 
+type staticProxyProvider struct {
+	proxy netconfig.Proxy
+}
+
+func (p staticProxyProvider) ProxyConfig(context.Context) (netconfig.Proxy, error) {
+	return p.proxy, nil
+}
+
+func StaticProxy(proxy netconfig.Proxy) ProxyConfigProvider {
+	return staticProxyProvider{proxy: proxy}
+}
+
+func NoProxy() ProxyConfigProvider {
+	return StaticProxy(netconfig.Proxy{})
+}
+
 type Client struct {
 	proxy    ProxyConfigProvider
 	timeout  time.Duration
@@ -64,6 +80,9 @@ type Client struct {
 }
 
 func NewClient(provider ProxyConfigProvider, timeout time.Duration, retries int) *Client {
+	if provider == nil {
+		provider = NoProxy()
+	}
 	return &Client{proxy: provider, timeout: timeout, retries: retries, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 }
 

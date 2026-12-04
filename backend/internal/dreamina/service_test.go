@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	platformsqlite "account-hub/internal/platform/sqlite"
 	"account-hub/internal/settings"
+	"account-hub/internal/storage"
 )
 
 type fakeClient struct{}
@@ -26,7 +26,7 @@ func (fakeClient) Assets(context.Context, string, int, int) (any, error) {
 
 func TestServiceAccountFlows(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

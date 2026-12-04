@@ -3,13 +3,12 @@ package dreamina
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"account-hub/internal/platform/upstream"
+	"account-hub/pkg/upstream"
 )
 
 func TestClaimSuccessKeepsBalanceFailureSeparate(t *testing.T) {
@@ -94,19 +93,5 @@ func TestClaimHTTPPreservesLegacyDataAndAddsTypedOutcome(t *testing.T) {
 	}
 	if response.Code != 200 || envelope.Data.Upstream["ret"] != float64(3001) || envelope.Data.Operation.Status != ClaimAlreadyReceived || envelope.Data.Operation.Claimed {
 		t.Fatalf("contract mismatch: %s", response.Body.String())
-	}
-}
-
-func TestAssetPageHasStablePagination(t *testing.T) {
-	raw := map[string]any{"asset_list": []any{map[string]any{"id": "a1", "provider_field": "kept"}}, "has_more": true, "next_offset": float64(12)}
-	page, err := normalizeAssetPage(raw, 10)
-	if err != nil || len(page.Items) != 1 || page.Items[0].ID != "a1" || page.NextOffset != 12 || !page.HasMore || page.Legacy == nil {
-		t.Fatalf("page=%+v err=%v", page, err)
-	}
-	if _, err := normalizeAssetPage(map[string]any{"error": "bad"}, 0); err == nil {
-		t.Fatal("accepted malformed asset response")
-	}
-	if _, err := normalizeAssetPage(errors.New("not a page"), 0); err == nil {
-		t.Fatal("accepted non-object page")
 	}
 }

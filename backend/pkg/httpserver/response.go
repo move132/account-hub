@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"time"
 
-	"account-hub/internal/platform/apperror"
+	"account-hub/pkg/apperror"
 )
 
 type Response struct {

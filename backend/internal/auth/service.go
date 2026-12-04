@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"time"
 
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/security"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/security"
 )
 
 var (

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"account-hub/internal/app"
-	"account-hub/internal/platform/logging"
+	"account-hub/pkg/logging"
 )
 
 func main() {

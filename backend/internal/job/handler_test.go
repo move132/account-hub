@@ -13,12 +13,12 @@ import (
 	"time"
 
 	"account-hub/internal/audit"
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/internal/storage"
 )
 
 func TestHandlerCreateUsesTargetResolverLabels(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestHandlerCreateUsesTargetResolverLabels(t *testing.T) {
 
 func TestHandlerDeleteRejectsActiveAndAuditsFinishedJob(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestHandlerDeleteRejectsActiveAndAuditsFinishedJob(t *testing.T) {
 
 func TestHandlerDeleteBatchReturnsCountAndWritesAudit(t *testing.T) {
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

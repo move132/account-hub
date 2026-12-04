@@ -8,7 +8,7 @@ import (
 	"account-hub/internal/apikey"
 	"account-hub/internal/audit"
 	"account-hub/internal/auth"
-	"account-hub/internal/platform/httpserver"
+	"account-hub/pkg/httpserver"
 )
 
 type Store interface {

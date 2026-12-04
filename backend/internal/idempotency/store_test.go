@@ -3,8 +3,8 @@ package idempotency
 import (
 	"account-hub/internal/audit"
 	"account-hub/internal/auth"
-	"account-hub/internal/platform/security"
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/internal/storage"
+	"account-hub/pkg/security"
 	"context"
 	"database/sql"
 	"errors"
@@ -19,7 +19,7 @@ import (
 
 func testStore(t *testing.T) (*Store, *sql.DB) {
 	t.Helper()
-	db, err := platformsqlite.Open(context.Background(), filepath.Join(t.TempDir(), "idempotency.db"))
+	db, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "idempotency.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestMigrationPreservesLegacyReplayAndAssociatesImportJobs(t *testing.T) {
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	for _, name := range []string{"001_init.sql", "002_dreamina_session_identity.sql"} {
-		oldSchema, err := os.ReadFile(filepath.Join("../platform/sqlite/migrations", name))
+		oldSchema, err := os.ReadFile(filepath.Join("../storage/migrations", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -285,7 +285,7 @@ func TestMigrationPreservesLegacyReplayAndAssociatesImportJobs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	migration, err := os.ReadFile("../platform/sqlite/migrations/003_account_operations.sql")
+	migration, err := os.ReadFile("../storage/migrations/003_account_operations.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"account-hub/internal/idempotency"
-	platformsqlite "account-hub/internal/platform/sqlite"
-	"account-hub/internal/platform/upstream"
 	"account-hub/internal/settings"
+	"account-hub/internal/storage"
+	"account-hub/pkg/upstream"
 )
 
 type controlledClient struct {
@@ -48,7 +48,7 @@ func (c controlledClient) Assets(context.Context, string, int, int) (any, error)
 }
 func operationFixture(t *testing.T, client UpstreamClient) (*sql.DB, *Repository, *Service) {
 	t.Helper()
-	db, err := platformsqlite.Open(context.Background(), filepath.Join(t.TempDir(), "operations.db"))
+	db, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "operations.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

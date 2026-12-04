@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"time"
 
-	"account-hub/internal/platform/principal"
-	"account-hub/internal/platform/security"
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/pkg/principal"
+	"account-hub/pkg/security"
+	"account-hub/pkg/sqlite"
 )
 
 type Entry struct {
@@ -53,7 +53,7 @@ func (r *Repository) WithLogger(logger *slog.Logger) *Repository {
 func (r *Repository) Log(ctx context.Context, entry Entry) error { return r.LogTx(ctx, r.db, entry) }
 
 // LogTx can join the same transaction as the audited local change.
-func (r *Repository) LogTx(ctx context.Context, db platformsqlite.DBTX, entry Entry) (err error) {
+func (r *Repository) LogTx(ctx context.Context, db sqlite.DBTX, entry Entry) (err error) {
 	if caller, ok := principal.FromContext(ctx); ok {
 		switch caller.Kind {
 		case principal.APIKey:
@@ -66,7 +66,7 @@ func (r *Repository) LogTx(ctx context.Context, db platformsqlite.DBTX, entry En
 	}
 	defer func() {
 		if err != nil {
-			r.logger.Error("audit record failed", "action", entry.Action, "target_kind", entry.TargetKind, "target_id", entry.TargetID, "error", err)
+			r.logger.Error("audit record failed", "action", entry.Action, "target_kind", entry.TargetKind, "target_id", entry.TargetID, "request_id", entry.RequestID, "error", err)
 		}
 	}()
 	if entry.ID == "" {

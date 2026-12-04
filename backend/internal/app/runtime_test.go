@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"account-hub/internal/job"
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/internal/storage"
 )
 
 func lifecycleApplication(t *testing.T) *Application {
@@ -107,7 +107,7 @@ func TestShutdownCommitsActiveWorkerBeforeClosingDatabase(t *testing.T) {
 	if err := a.Start(context.Background()); err == nil {
 		t.Fatal("start after shutdown unexpectedly succeeded")
 	}
-	db, err := platformsqlite.Open(context.Background(), a.config.DatabasePath)
+	db, err := storage.Open(context.Background(), a.config.DatabasePath)
 	if err != nil {
 		t.Fatal(err)
 	}

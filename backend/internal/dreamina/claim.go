@@ -6,8 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/upstream"
+	"account-hub/pkg/apperror"
+	dreaminasdk "account-hub/pkg/dreamina"
+	"account-hub/pkg/upstream"
 )
 
 // ClaimCredit submits once. A read-only balance check is independent of whether
@@ -27,7 +28,7 @@ func (s *Service) ClaimCredit(ctx context.Context, id string) (ClaimResult, erro
 	}
 
 	raw, claimErr := s.client.ClaimCredit(ctx, record.SessionID)
-	decision := normalizeClaimDecision(raw)
+	decision := dreaminasdk.NormalizeClaimDecision(raw)
 	result := ClaimResult{Upstream: raw, RemoteCompleted: claimErr == nil,
 		Status: decision.Status, ProviderCode: decision.ProviderCode, Reason: decision.Reason}
 	if claimErr != nil {

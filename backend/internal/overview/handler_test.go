@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/internal/storage"
 )
 
 func TestOverviewReadsExistingTablesWithoutWriting(t *testing.T) {
-	db, err := platformsqlite.Open(context.Background(), filepath.Join(t.TempDir(), "overview.db"))
+	db, err := storage.Open(context.Background(), filepath.Join(t.TempDir(), "overview.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

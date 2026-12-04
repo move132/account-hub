@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"account-hub/internal/auth"
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/httpserver"
-	"account-hub/internal/platform/logging"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/httpserver"
+	"account-hub/pkg/logging"
 )
 
 type SessionStore interface {

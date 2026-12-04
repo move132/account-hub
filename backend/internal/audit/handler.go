@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"account-hub/internal/platform/httpserver"
+	"account-hub/pkg/httpserver"
 )
 
 type Handler struct{ repository *Repository }

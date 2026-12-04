@@ -4,15 +4,16 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	platformsqlite "account-hub/internal/platform/sqlite"
-	"account-hub/internal/platform/upstream"
-	"account-hub/internal/settings"
+	"account-hub/pkg/upstream"
 )
+
+func newTestClient(base string) *Client {
+	return NewClientWithBases(upstream.NewClient(upstream.NoProxy(), time.Second, 0), base, base, base, "Asia/Shanghai")
+}
 
 func TestClientFlows(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -45,16 +46,7 @@ func TestClientFlows(t *testing.T) {
 	}))
 	defer server.Close()
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	settingRepository := settings.NewRepository(db)
-	if err := settingRepository.EnsureDefaults(ctx); err != nil {
-		t.Fatal(err)
-	}
-	client := NewClientWithBases(upstream.NewClient(settingRepository, time.Second, 0), server.URL, server.URL, server.URL, "Asia/Shanghai")
+	client := newTestClient(server.URL)
 	login, err := client.Login(ctx, "user@example.com", "password")
 	if err != nil || login.SessionID != "session-new" {
 		t.Fatalf("Login: %+v err=%v", login, err)
@@ -82,18 +74,7 @@ func TestClientLoginUsesSessionCookieMaxAgeAsExpiresAt(t *testing.T) {
 		_, _ = w.Write([]byte(`{"message":"success","data":{}}`))
 	}))
 	defer server.Close()
-	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	settingRepository := settings.NewRepository(db)
-	if err := settingRepository.EnsureDefaults(ctx); err != nil {
-		t.Fatal(err)
-	}
-	client := NewClientWithBases(upstream.NewClient(settingRepository, time.Second, 0), server.URL, server.URL, server.URL, "Asia/Shanghai")
-	login, err := client.Login(ctx, "user@example.com", "password")
+	login, err := newTestClient(server.URL).Login(context.Background(), "user@example.com", "password")
 	if err != nil {
 		t.Fatalf("Login: %v", err)
 	}
@@ -120,18 +101,7 @@ func TestClientCheckInvalidJSONIncludesResponseMetadata(t *testing.T) {
 		_, _ = w.Write([]byte(`<html>blocked</html>`))
 	}))
 	defer server.Close()
-	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	settingRepository := settings.NewRepository(db)
-	if err := settingRepository.EnsureDefaults(ctx); err != nil {
-		t.Fatal(err)
-	}
-	client := NewClientWithBases(upstream.NewClient(settingRepository, time.Second, 0), server.URL, server.URL, server.URL, "Asia/Shanghai")
-	_, err = client.Check(ctx, "session-old")
+	_, err := newTestClient(server.URL).Check(context.Background(), "session-old")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -156,18 +126,7 @@ func TestClientAssetsInvalidJSONIncludesResponseMetadata(t *testing.T) {
 		_, _ = w.Write([]byte(`<html>blocked</html>`))
 	}))
 	defer server.Close()
-	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	settingRepository := settings.NewRepository(db)
-	if err := settingRepository.EnsureDefaults(ctx); err != nil {
-		t.Fatal(err)
-	}
-	client := NewClientWithBases(upstream.NewClient(settingRepository, time.Second, 0), server.URL, server.URL, server.URL, "Asia/Shanghai")
-	_, err = client.Assets(ctx, "session-old", 0, 50)
+	_, err := newTestClient(server.URL).Assets(context.Background(), "session-old", 0, 50)
 	if err == nil {
 		t.Fatal("expected error")
 	}

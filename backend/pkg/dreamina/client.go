@@ -14,8 +14,18 @@ import (
 	"strings"
 	"time"
 
-	"account-hub/internal/platform/upstream"
+	"account-hub/pkg/upstream"
 )
+
+type LoginResult struct {
+	SessionID        string
+	SessionExpiresAt string
+}
+
+type CreditResult struct {
+	Balance string
+	Raw     any
+}
 
 type UpstreamClient interface {
 	Login(context.Context, string, string) (LoginResult, error)

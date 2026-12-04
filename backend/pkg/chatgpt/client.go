@@ -1,4 +1,4 @@
-package token
+package chatgpt
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"account-hub/internal/platform/upstream"
+	"account-hub/pkg/upstream"
 )
 
 type Profile struct {

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"account-hub/internal/audit"
-	"account-hub/internal/platform/apperror"
+	"account-hub/pkg/apperror"
 )
 
 type Repository struct {

@@ -1,16 +1,13 @@
-package token
+package chatgpt
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
-	platformsqlite "account-hub/internal/platform/sqlite"
-	"account-hub/internal/platform/upstream"
-	"account-hub/internal/settings"
+	"account-hub/pkg/upstream"
 )
 
 func TestClientCheckAndRefresh(t *testing.T) {
@@ -32,16 +29,7 @@ func TestClientCheckAndRefresh(t *testing.T) {
 	}))
 	defer server.Close()
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	settingRepository := settings.NewRepository(db)
-	if err := settingRepository.EnsureDefaults(ctx); err != nil {
-		t.Fatal(err)
-	}
-	upstreamClient := upstream.NewBrowserClient(settingRepository, time.Second, 0)
+	upstreamClient := upstream.NewBrowserClient(upstream.NoProxy(), time.Second, 0)
 	defer upstreamClient.CloseIdleConnections()
 	client := NewClientWithBase(upstreamClient, server.URL)
 	profile, err := client.Check(ctx, "access-secret")
@@ -61,16 +49,7 @@ func TestClientRefreshPrefersBodySessionToken(t *testing.T) {
 	}))
 	defer server.Close()
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	settingRepository := settings.NewRepository(db)
-	if err := settingRepository.EnsureDefaults(ctx); err != nil {
-		t.Fatal(err)
-	}
-	upstreamClient := upstream.NewBrowserClient(settingRepository, time.Second, 0)
+	upstreamClient := upstream.NewBrowserClient(upstream.NoProxy(), time.Second, 0)
 	defer upstreamClient.CloseIdleConnections()
 	client := NewClientWithBase(upstreamClient, server.URL)
 	refreshed, err := client.Refresh(ctx, "old-session")
@@ -83,16 +62,7 @@ func TestClientRejectsMalformedProfile(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"unexpected":true}`)) }))
 	defer server.Close()
 	ctx := context.Background()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	settingRepository := settings.NewRepository(db)
-	if err := settingRepository.EnsureDefaults(ctx); err != nil {
-		t.Fatal(err)
-	}
-	upstreamClient := upstream.NewBrowserClient(settingRepository, time.Second, 0)
+	upstreamClient := upstream.NewBrowserClient(upstream.NoProxy(), time.Second, 0)
 	defer upstreamClient.CloseIdleConnections()
 	client := NewClientWithBase(upstreamClient, server.URL)
 	if _, err := client.Check(ctx, "access-secret"); upstream.Code(err) != upstream.InvalidResponse {

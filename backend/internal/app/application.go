@@ -16,15 +16,17 @@ import (
 	"account-hub/internal/idempotency"
 	"account-hub/internal/job"
 	"account-hub/internal/overview"
-	"account-hub/internal/platform/httpserver"
-	"account-hub/internal/platform/logging"
-	platformsqlite "account-hub/internal/platform/sqlite"
-	"account-hub/internal/platform/upstream"
 	"account-hub/internal/runtimelog"
 	"account-hub/internal/scheduler"
 	"account-hub/internal/settings"
+	"account-hub/internal/storage"
 	"account-hub/internal/token"
 	"account-hub/internal/web"
+	"account-hub/pkg/chatgpt"
+	dreaminasdk "account-hub/pkg/dreamina"
+	"account-hub/pkg/httpserver"
+	"account-hub/pkg/logging"
+	"account-hub/pkg/upstream"
 )
 
 type Application struct {
@@ -53,7 +55,7 @@ type Application struct {
 func New(ctx context.Context, config Config, logger *slog.Logger) (*Application, error) {
 	runtimeLogs := logging.NewBuffer()
 	logger = logging.WithBuffer(logger, runtimeLogs)
-	db, err := platformsqlite.Open(ctx, config.DatabasePath)
+	db, err := storage.Open(ctx, config.DatabasePath)
 	if err != nil {
 		return nil, err
 	}
@@ -80,12 +82,12 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 	upstreamClient := upstream.NewClient(settingRepository, config.UpstreamRequestTimeout, config.UpstreamRetryCount).WithLogger(logger.With("component", "upstream"))
 	tokenUpstreamClient := upstream.NewBrowserClient(settingRepository, config.UpstreamRequestTimeout, config.UpstreamRetryCount).WithLogger(logger.With("component", "token_upstream"))
 	tokenRepository := token.NewRepository(db)
-	tokenClient := token.NewClient(tokenUpstreamClient)
+	tokenClient := chatgpt.NewClient(tokenUpstreamClient)
 	tokenService := token.NewService(tokenRepository, tokenClient, settingRepository).WithLogger(logger.With("component", "token_service"))
 	tokenContentService := token.NewContentService(tokenRepository, tokenClient)
 	tokenContentHandler := token.NewContentHandlerWithService(tokenContentService, auditRepository)
 	dreaminaRepository := dreamina.NewRepository(db)
-	dreaminaService := dreamina.NewService(dreaminaRepository, dreamina.NewClient(upstreamClient, config.DisplayTimezone), settingRepository).WithLogger(logger.With("component", "dreamina_service"))
+	dreaminaService := dreamina.NewService(dreaminaRepository, dreaminasdk.NewClient(upstreamClient, config.DisplayTimezone), settingRepository).WithLogger(logger.With("component", "dreamina_service"))
 
 	jobManager := job.NewManager(db, logger)
 	registerExecutors(jobManager, settingRepository, tokenService, dreaminaService)
@@ -116,7 +118,7 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 			return snapshot.Dreamina.Enabled, snapshot.Dreamina.BatchSize, err
 		}},
 	)
-	settingService := settings.NewService(settingRepository, func(ctx context.Context, db platformsqlite.DBTX, change settings.Change) error {
+	settingService := settings.NewService(settingRepository, func(ctx context.Context, db storage.DBTX, change settings.Change) error {
 		if change.After.Token.Enabled && (change.Keys["token_refresh_interval_hours"] || change.Keys["token_auto_refresh_enabled"]) {
 			if err := tokenRepository.Reschedule(ctx, db, change.After.Token.Interval.Milliseconds()); err != nil {
 				return err

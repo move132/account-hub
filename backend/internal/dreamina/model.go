@@ -89,16 +89,6 @@ type Attempt struct {
 	CompletedAt  *int64 `json:"completed_at,omitempty"`
 }
 
-type LoginResult struct {
-	SessionID        string
-	SessionExpiresAt string
-}
-
-type CreditResult struct {
-	Balance string
-	Raw     any
-}
-
 // OperationWarning describes an auxiliary balance or persistence failure.
 // It never authorizes repeating the credit claim.
 type OperationWarning struct {

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"account-hub/internal/platform/netconfig"
+	"account-hub/pkg/netconfig"
 )
 
 func TestClientRetriesTransientFailure(t *testing.T) {
@@ -183,5 +183,29 @@ func TestDoOnceDoesNotRetryMutation(t *testing.T) {
 	})
 	if Code(err) != Unavailable || calls.Load() != 1 {
 		t.Fatalf("mutation replayed: calls=%d err=%v", calls.Load(), err)
+	}
+}
+
+func TestStaticAndNoProxyHelpers(t *testing.T) {
+	ctx := context.Background()
+	none, err := NoProxy().ProxyConfig(ctx)
+	if err != nil || none.Enabled || none.URL != "" {
+		t.Fatalf("NoProxy() = %+v, err=%v", none, err)
+	}
+	want := netconfig.Proxy{Enabled: true, URL: "http://127.0.0.1:8080"}
+	got, err := StaticProxy(want).ProxyConfig(ctx)
+	if err != nil || got != want {
+		t.Fatalf("StaticProxy() = %+v, err=%v, want %+v", got, err, want)
+	}
+}
+
+func TestNewClientNilProviderDefaultsToNoProxy(t *testing.T) {
+	client := NewClient(nil, time.Second, 0)
+	if client.proxy == nil {
+		t.Fatal("expected non-nil default proxy provider")
+	}
+	got, err := client.proxy.ProxyConfig(context.Background())
+	if err != nil || got.Enabled || got.URL != "" {
+		t.Fatalf("default proxy = %+v, err=%v", got, err)
 	}
 }

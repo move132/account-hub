@@ -13,8 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"account-hub/internal/platform/upstream"
 	"account-hub/internal/settings"
+	dreaminasdk "account-hub/pkg/dreamina"
+	"account-hub/pkg/upstream"
 )
 
 type claimFlowClient struct {
@@ -172,7 +173,7 @@ func TestClaimClientPostsOnceAndQueriesBalanceThroughRealAdapter(t *testing.T) {
 	db, _, service := operationFixture(t, controlledClient{})
 	httpClient := upstream.NewClient(settings.NewRepository(db), time.Second, 2)
 	defer httpClient.CloseIdleConnections()
-	service.client = NewClientWithBases(httpClient, server.URL, server.URL, server.URL, "Asia/Shanghai")
+	service.client = dreaminasdk.NewClientWithBases(httpClient, server.URL, server.URL, server.URL, "Asia/Shanghai")
 	account, err := service.Create(context.Background(), CreateInput{Email: "claim@example.com", Password: "pass", SessionID: "session"})
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +250,7 @@ func TestClaimWriteIsNotRetriedOnRateLimit(t *testing.T) {
 	db, _, service := operationFixture(t, controlledClient{})
 	httpClient := upstream.NewClient(settings.NewRepository(db), time.Second, 2)
 	defer httpClient.CloseIdleConnections()
-	service.client = NewClientWithBases(httpClient, server.URL, server.URL, server.URL, "Asia/Shanghai")
+	service.client = dreaminasdk.NewClientWithBases(httpClient, server.URL, server.URL, server.URL, "Asia/Shanghai")
 	account, err := service.Create(context.Background(), CreateInput{Email: "claim@example.com", Password: "pass", SessionID: "session"})
 	if err != nil {
 		t.Fatal(err)

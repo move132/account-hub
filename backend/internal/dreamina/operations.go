@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/pkg/sqlite"
 )
 
 // completeOperation commits the account outcome and its history together. Network
@@ -72,7 +72,7 @@ func (r *Repository) CompleteRefresh(ctx context.Context, record Record, login L
 
 // Reschedule participates in the settings transaction without transferring table
 // ownership to the settings package.
-func (r *Repository) Reschedule(ctx context.Context, db platformsqlite.DBTX, intervalMillis int64) error {
+func (r *Repository) Reschedule(ctx context.Context, db sqlite.DBTX, intervalMillis int64) error {
 	_, err := db.ExecContext(ctx, `UPDATE dreamina_accounts SET next_refresh_at = CASE
  WHEN last_refreshed_at IS NULL THEN 0 ELSE last_refreshed_at + ? END WHERE status = 'enabled'`, intervalMillis)
 	return err

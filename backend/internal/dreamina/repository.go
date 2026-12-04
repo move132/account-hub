@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/security"
-	platformsqlite "account-hub/internal/platform/sqlite"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/security"
+	"account-hub/pkg/sqlite"
 )
 
 var ErrNotFound = apperror.Wrap(apperror.NotFound, "账号不存在", sql.ErrNoRows)
@@ -72,7 +72,7 @@ func (r *Repository) CreateWithCommit(ctx context.Context, input CreateInput, af
 	return record, nil
 }
 
-func (r *Repository) createRecord(ctx context.Context, db platformsqlite.DBTX, input CreateInput) (Record, error) {
+func (r *Repository) createRecord(ctx context.Context, db sqlite.DBTX, input CreateInput) (Record, error) {
 	id, err := security.RandomID("dream")
 	if err != nil {
 		return Record{}, err

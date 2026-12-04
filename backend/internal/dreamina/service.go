@@ -9,11 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/refreshpolicy"
-	"account-hub/internal/platform/security"
-	"account-hub/internal/platform/upstream"
 	"account-hub/internal/settings"
+	"account-hub/pkg/apperror"
+	dreaminasdk "account-hub/pkg/dreamina"
+	"account-hub/pkg/refreshpolicy"
+	"account-hub/pkg/security"
+	"account-hub/pkg/upstream"
 )
 
 type SettingsReader interface {
@@ -285,7 +286,7 @@ func (s *Service) Assets(ctx context.Context, id string, offset, count int) (Ass
 		s.logger.Warn("dreamina assets failed", "account_id", id, "email", record.Email, "offset", offset, "count", count, "error_code", upstream.Code(err), "error", err, "elapsed_ms", time.Since(startedAt).Milliseconds())
 		return AssetPage{}, err
 	}
-	page, err := normalizeAssetPage(result, offset)
+	page, err := dreaminasdk.NormalizeAssetPage(result, offset)
 	if err != nil {
 		s.logger.Warn("dreamina assets normalization failed", "account_id", id, "offset", offset, "count", count, "error_code", upstream.Code(err), "error", err)
 		return AssetPage{}, err

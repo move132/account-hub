@@ -16,9 +16,9 @@ import (
 	"account-hub/internal/auth"
 	"account-hub/internal/idempotency"
 	"account-hub/internal/job"
-	"account-hub/internal/platform/apperror"
-	"account-hub/internal/platform/httpserver"
-	"account-hub/internal/platform/upstream"
+	"account-hub/pkg/apperror"
+	"account-hub/pkg/httpserver"
+	"account-hub/pkg/upstream"
 )
 
 type Handler struct {

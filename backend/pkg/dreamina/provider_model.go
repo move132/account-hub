@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"account-hub/internal/platform/upstream"
+	"account-hub/pkg/upstream"
 )
 
 type ClaimStatus string
@@ -33,9 +33,9 @@ type claimEvidence struct {
 	unknown       bool
 }
 
-// normalizeClaimDecision requires recognizable business evidence. A successful
+// NormalizeClaimDecision requires recognizable business evidence. A successful
 // exchange, provider message, or balance change alone cannot confirm a claim.
-func normalizeClaimDecision(raw any) ClaimDecision {
+func NormalizeClaimDecision(raw any) ClaimDecision {
 	payload, ok := raw.(map[string]any)
 	if !ok || payload == nil {
 		return ClaimDecision{Status: ClaimUnconfirmed, Reason: "invalid_shape"}
@@ -259,7 +259,7 @@ type AssetPage struct {
 	Legacy any `json:"-"`
 }
 
-func normalizeAssetPage(raw any, offset int) (AssetPage, error) {
+func NormalizeAssetPage(raw any, offset int) (AssetPage, error) {
 	payload, ok := raw.(map[string]any)
 	if !ok {
 		return AssetPage{}, &upstream.Error{Code: upstream.InvalidResponse, Message: "即梦作品响应格式错误"}
@@ -280,15 +280,11 @@ func normalizeAssetPage(raw any, offset int) (AssetPage, error) {
 		}
 		page.Items = append(page.Items, AssetSummary{ID: id})
 	}
-	// Paging metadata is optional. A valid asset list must remain available when
-	// an end-of-list cursor is null/empty or a provider uses scalar variants.
 	if next, ok := assetOffset(payload["next_offset"]); ok {
 		page.NextOffset = next
 	}
 	page.HasMore = assetHasMore(payload["has_more"])
 
-	// Existing clients consume data.assets rather than the additive data.page.
-	// Normalize both contracts without changing the provider's original payload.
 	legacy := make(map[string]any, len(payload)+2)
 	for key, value := range payload {
 		legacy[key] = value
@@ -302,8 +298,6 @@ func normalizeAssetPage(raw any, offset int) (AssetPage, error) {
 func assetOffset(value any) (int, bool) {
 	switch value := value.(type) {
 	case float64:
-		// JSON numbers decode to float64. Formatting them first can produce
-		// scientific notation, which Atoi rejects even for valid integer cursors.
 		if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 ||
 			value >= math.Ldexp(1, strconv.IntSize-1) || math.Trunc(value) != value {
 			return 0, false

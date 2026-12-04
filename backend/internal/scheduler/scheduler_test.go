@@ -11,8 +11,8 @@ import (
 
 	"account-hub/internal/dreamina"
 	"account-hub/internal/job"
-	platformsqlite "account-hub/internal/platform/sqlite"
 	"account-hub/internal/settings"
+	"account-hub/internal/storage"
 	"account-hub/internal/token"
 )
 
@@ -37,7 +37,7 @@ func (dreaminaClient) Assets(context.Context, string, int, int) (any, error) { r
 func TestSchedulerCreatesPersistentRefreshJob(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	db, err := platformsqlite.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	db, err := storage.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
