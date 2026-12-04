@@ -145,13 +145,13 @@ API Key 直接用于现有 Token 接口，通过请求头 `Authorization: Bearer
 
 | 操作 | 接口 |
 | --- | --- |
-| 列表、详情 | `GET /api/v1/tokens`、`GET /api/v1/tokens/{id}` |
+| 列表、详情 | `GET /api/v1/tokens`、`GET /api/v1/tokens/{id}`、`GET /api/v1/tokens/by-email` |
 | 新增 | `POST /api/v1/tokens` |
 | 修改 | `PATCH /api/v1/tokens/{id}` |
 | 删除 | `DELETE /api/v1/tokens/{id}` |
 | 检查、刷新 | `POST /api/v1/tokens/{id}/checks`、`POST /api/v1/tokens/{id}/refreshes` |
 
-下面的 curl 示例适用于 macOS / Linux Shell。使用 API Key 调用这 7 个接口时不需要 Cookie 或 CSRF。先替换地址、完整 Key 和账号 ID，再按需执行各条命令：
+下面的 curl 示例适用于 macOS / Linux Shell。使用 API Key 调用这 8 个接口时不需要 Cookie 或 CSRF。先替换地址、完整 Key 和账号 ID，再按需执行各条命令：
 
 ```sh
 BASE_URL='http://127.0.0.1:8500'
@@ -167,9 +167,13 @@ curl -sS --get "$BASE_URL/api/v1/tokens" \
   --data-urlencode 'page_size=20'
 
 
-# 2. 查询账号详情
+# 2. 按 ID 或邮箱查询账号详情
 curl -sS "$BASE_URL/api/v1/tokens/$TOKEN_ID" \
   -H "Authorization: Bearer $API_KEY"
+
+curl -sS --get "$BASE_URL/api/v1/tokens/by-email" \
+  -H "Authorization: Bearer $API_KEY" \
+  --data-urlencode 'email=user@example.com'
 
 
 # 3. 新增账号

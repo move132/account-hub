@@ -16,6 +16,8 @@ var ErrNotFound = apperror.Wrap(apperror.NotFound, "账号不存在", sql.ErrNoR
 
 var ErrVersionConflict = apperror.New(apperror.Conflict, "记录已被其他操作修改，请刷新后重试")
 
+var ErrEmailConflict = apperror.New(apperror.Conflict, "该邮箱存在多个 GPT账号，请使用列表或按 ID 查询")
+
 type Repository struct{ db *sql.DB }
 
 func NewRepository(db *sql.DB) *Repository { return &Repository{db: db} }
@@ -96,6 +98,31 @@ func (r *Repository) createRecord(ctx context.Context, db sqlite.DBTX, input Cre
 
 func (r *Repository) Get(ctx context.Context, id string) (Record, error) {
 	return scanRecord(r.db.QueryRowContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE id = ?", id))
+}
+
+func (r *Repository) GetByEmail(ctx context.Context, email string) (Record, error) {
+	rows, err := r.db.QueryContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE email = ? LIMIT 2", email)
+	if err != nil {
+		return Record{}, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return Record{}, err
+		}
+		return Record{}, ErrNotFound
+	}
+	record, err := scanRecord(rows)
+	if err != nil {
+		return Record{}, err
+	}
+	if rows.Next() {
+		return Record{}, ErrEmailConflict
+	}
+	if err := rows.Err(); err != nil {
+		return Record{}, err
+	}
+	return record, nil
 }
 
 func (r *Repository) TargetLabels(ctx context.Context, ids []string) (map[string]string, error) {

@@ -151,6 +151,30 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
       }),
     },
     {
+      id: "get-token-by-email",
+      title: "按邮箱查询单个 GPT 账号",
+      method: "GET",
+      path: "/api/v1/tokens/by-email",
+      summary:
+        "按邮箱精确查询单条 GPT 账号的脱敏详情与当前乐观锁版本号 version；未找到返回 404 TOKEN_NOT_FOUND，存在多条同邮箱记录返回 409 TOKEN_EMAIL_CONFLICT。",
+      params: [
+        authHeader,
+        p("email", "查询参数", "字符串", true, "目标账号邮箱（自动去除首尾空格并转小写），最多 320 个字符。"),
+      ],
+      curl: [
+        `curl -G "${base}/api/v1/tokens/by-email" \\`,
+        `  -H "Authorization: Bearer $API_KEY" \\`,
+        `  --data-urlencode "email=demo@example.com"`,
+      ].join("\n"),
+      response: formatJson({
+        code: 200,
+        success: true,
+        data: { token: { ...sampleToken, last_checked_at: 1796361700000, version: 2 } },
+        msg: "查询成功",
+        ts: 1796361710000,
+      }),
+    },
+    {
       id: "update-token",
       title: "更新 GPT 账号",
       method: "PATCH",

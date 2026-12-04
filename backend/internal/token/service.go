@@ -118,6 +118,18 @@ func (s *Service) Get(ctx context.Context, id string) (View, error) {
 	return ToView(record), err
 }
 
+func (s *Service) GetByEmail(ctx context.Context, email string) (View, error) {
+	normalized := strings.ToLower(strings.TrimSpace(email))
+	if normalized == "" {
+		return View{}, apperror.New(apperror.Validation, "email 不能为空")
+	}
+	if len([]rune(normalized)) > 320 {
+		return View{}, apperror.New(apperror.Validation, "email 不能超过 320 个字符")
+	}
+	record, err := s.repository.GetByEmail(ctx, normalized)
+	return ToView(record), err
+}
+
 func (s *Service) GetForEdit(ctx context.Context, id string) (EditView, error) {
 	record, err := s.repository.Get(ctx, id)
 	return ToEditView(record), err
@@ -219,6 +231,7 @@ func (s *Service) Check(ctx context.Context, id string) (View, error) {
 		return View{}, err
 	}
 	profile, operationErr := s.client.Check(ctx, record.AccessToken)
+	profile.Email = strings.ToLower(strings.TrimSpace(profile.Email))
 	if profile.Email != "" {
 		attempt.TargetLabel = profile.Email
 	}
@@ -266,6 +279,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 		operationErr = &refreshError{stage: refreshStageSession, cause: operationErr}
 	} else {
 		profile, operationErr = s.client.Check(ctx, result.AccessToken)
+		profile.Email = strings.ToLower(strings.TrimSpace(profile.Email))
 		if operationErr != nil {
 			operationErr = &refreshError{stage: refreshStageProfile, cause: operationErr}
 		}
@@ -344,6 +358,9 @@ func IsNotFound(err error) bool { return errors.Is(err, ErrNotFound) || errors.I
 func ErrorCode(err error) string {
 	if errors.Is(err, ErrVersionConflict) {
 		return "VERSION_CONFLICT"
+	}
+	if errors.Is(err, ErrEmailConflict) {
+		return "TOKEN_EMAIL_CONFLICT"
 	}
 	if IsNotFound(err) {
 		return "TOKEN_NOT_FOUND"

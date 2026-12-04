@@ -97,6 +97,15 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "查询成功")
 }
 
+func (h *Handler) GetByEmail(w http.ResponseWriter, r *http.Request) {
+	item, err := h.service.GetByEmail(r.Context(), r.URL.Query().Get("email"))
+	if err != nil {
+		handleError(w, r, err, "查询 GPT账号失败")
+		return
+	}
+	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "查询成功")
+}
+
 func (h *Handler) GetForEdit(w http.ResponseWriter, r *http.Request) {
 	item, err := h.service.GetForEdit(r.Context(), r.PathValue("id"))
 	if err != nil {
@@ -299,6 +308,8 @@ func handleError(w http.ResponseWriter, r *http.Request, err error, message stri
 		httpserver.Error(w, r, http.StatusNotFound, "TOKEN_NOT_FOUND", "GPT账号不存在", nil)
 	case errors.Is(err, ErrVersionConflict):
 		httpserver.Error(w, r, http.StatusConflict, "VERSION_CONFLICT", "记录已被其他操作修改，请刷新后重试", nil)
+	case errors.Is(err, ErrEmailConflict):
+		httpserver.Error(w, r, http.StatusConflict, "TOKEN_EMAIL_CONFLICT", "该邮箱存在多个 GPT账号，请使用列表或按 ID 查询", nil)
 	case IsUniqueError(err):
 		httpserver.Error(w, r, http.StatusConflict, "TOKEN_DUPLICATE", "Access Token 或 Session Token 已存在", nil)
 	default:

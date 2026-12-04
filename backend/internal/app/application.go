@@ -172,6 +172,7 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 
 	mux.Handle("GET /api/v1/tokens", tokenRead(http.HandlerFunc(tokenHandler.List)))
 	mux.Handle("POST /api/v1/tokens", tokenCommand(http.HandlerFunc(tokenHandler.Create)))
+	mux.Handle("GET /api/v1/tokens/by-email", tokenRead(http.HandlerFunc(tokenHandler.GetByEmail)))
 	mux.Handle("GET /api/v1/tokens/{id}", tokenRead(http.HandlerFunc(tokenHandler.Get)))
 	mux.Handle("GET /api/v1/tokens/{id}/edit", authHandler.Require(http.HandlerFunc(tokenHandler.GetForEdit)))
 	mux.Handle("PATCH /api/v1/tokens/{id}", tokenMutation(http.HandlerFunc(tokenHandler.Update)))
