@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import Eye from "lucide-react/dist/esm/icons/eye.mjs";
 import Trash2 from "lucide-react/dist/esm/icons/trash-2.mjs";
 import {
@@ -8,12 +9,15 @@ import {
   Card,
   ConfirmDialog,
   DataTable,
+  Input,
   LoadingPanel,
   PageHeader,
   Pagination,
   Progress,
+  Select,
   type Column,
 } from "@/components/ui";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { parsePageSize } from "@/lib/pagination";
@@ -23,10 +27,47 @@ import { cancelJob, deleteJob, deleteJobs, fetchJob, fetchJobs } from "./api";
 import { JobDetailDialog } from "./components/job-detail-dialog";
 import { canDeleteJob, isJobActive, jobProcessed, type JobView } from "./types";
 
+const targetKindOptions = [
+  { value: "all", label: "全部类型" },
+  { value: "token", label: "Token" },
+  { value: "dreamina", label: "即梦账号" },
+];
+
+const actionOptions = [
+  { value: "all", label: "全部动作" },
+  { value: "import", label: "导入" },
+  { value: "check", label: "检查" },
+  { value: "refresh", label: "刷新" },
+  { value: "enable", label: "启用" },
+  { value: "disable", label: "禁用" },
+  { value: "delete", label: "删除" },
+];
+
+const stateOptions = [
+  { value: "all", label: "全部状态" },
+  { value: "queued", label: "排队中" },
+  { value: "running", label: "执行中" },
+  { value: "succeeded", label: "成功" },
+  { value: "partially_succeeded", label: "部分成功" },
+  { value: "failed", label: "失败" },
+  { value: "cancelled", label: "已取消" },
+];
+
+type JobFilterKey = "page" | "page_size" | "search" | "target_kind" | "action" | "state";
+
 export function JobsPage() {
+  const [params, setParams] = useSearchParams();
+  const page = Math.max(1, Number(params.get("page") || 1));
+  const pageSize = parsePageSize(params.get("page_size"));
+  const search = params.get("search") || "";
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const targetKind = params.get("target_kind") || "all";
+  const action = params.get("action") || "all";
+  const state = params.get("state") || "all";
+  const hasActiveFilters = Boolean(search.trim()) || targetKind !== "all" || action !== "all" || state !== "all";
+
   const [jobs, setJobs] = useState<JobView[]>([]);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState<JobView | null>(null);
@@ -37,12 +78,42 @@ export function JobsPage() {
   const detailId = detail?.id;
   const detailActive = detail ? isJobActive(detail) : false;
 
+  const updateParam = useCallback(
+    (key: JobFilterKey, value: string) => {
+      const next = new URLSearchParams(params);
+      if (!value || value === "all") next.delete(key);
+      else next.set(key, value);
+      if (key !== "page") {
+        next.delete("page");
+        setSelected(new Set());
+      }
+      setParams(next);
+    },
+    [params, setParams],
+  );
+
+  const resetFilters = useCallback(() => {
+    const next = new URLSearchParams();
+    const rawPageSize = params.get("page_size");
+    if (rawPageSize) next.set("page_size", rawPageSize);
+    setSelected(new Set());
+    setParams(next);
+  }, [params, setParams]);
+
   const load = useCallback(
     async (quiet = false) => {
       if (!quiet) setLoading(true);
       try {
-        const data = await fetchJobs(page, pageSize);
+        const data = await fetchJobs({
+          page,
+          pageSize,
+          search: debouncedSearch,
+          targetKind,
+          action,
+          state,
+        });
         setJobs(data.items);
+        setTotal(data.total);
         setTotalPages(data.total_pages);
         const deletable = new Set(data.items.filter(canDeleteJob).map((job) => job.id));
         setSelected((current) => {
@@ -57,7 +128,7 @@ export function JobsPage() {
         if (!quiet) setLoading(false);
       }
     },
-    [page, pageSize, detailId, detailActive, notify],
+    [page, pageSize, debouncedSearch, targetKind, action, state, detailId, detailActive, notify],
   );
 
   useEffect(() => {
@@ -67,8 +138,7 @@ export function JobsPage() {
   }, [load]);
 
   const changePageSize = (value: number) => {
-    setPageSize(parsePageSize(value));
-    setPage(1);
+    updateParam("page_size", String(parsePageSize(value)));
   };
 
   const open = useCallback(
@@ -105,7 +175,7 @@ export function JobsPage() {
         return next;
       });
       notify("任务已删除");
-      if (jobs.length === 1 && page > 1) setPage((current) => current - 1);
+      if (jobs.length === 1 && page > 1) updateParam("page", String(page - 1));
       else await load(true);
     } catch (error) {
       notify("删除失败", errorMessage(error), "danger");
@@ -121,7 +191,7 @@ export function JobsPage() {
       setSelected(new Set());
       notify(`已删除 ${data.deleted} 个任务`);
       const remainingOnPage = jobs.filter((job) => !selected.has(job.id)).length;
-      if (remainingOnPage === 0 && page > 1) setPage((current) => current - 1);
+      if (remainingOnPage === 0 && page > 1) updateParam("page", String(page - 1));
       else await load(true);
     } catch (error) {
       notify("批量删除失败", errorMessage(error), "danger");
@@ -207,8 +277,43 @@ export function JobsPage() {
 
   return (
     <>
-      <PageHeader title="批量任务" description="后台持久化执行，页面关闭后仍会继续" />
+      <PageHeader title="批量任务" description={`后台持久化执行，页面关闭后仍会继续 · 共 ${total} 个任务`} />
       <Card>
+        <div className="flex min-h-14 flex-wrap items-center gap-3 border-b border-app-border p-3">
+          <Input
+            aria-label="搜索批量任务"
+            name="job-search"
+            autoComplete="off"
+            spellCheck={false}
+            className="max-w-sm"
+            placeholder="搜索任务 ID 或目标账号…"
+            value={search}
+            onChange={(event) => updateParam("search", event.target.value)}
+          />
+          <Select
+            ariaLabel="目标类型筛选"
+            value={targetKind}
+            onValueChange={(value) => updateParam("target_kind", value)}
+            options={targetKindOptions}
+          />
+          <Select
+            ariaLabel="任务动作筛选"
+            value={action}
+            onValueChange={(value) => updateParam("action", value)}
+            options={actionOptions}
+          />
+          <Select
+            ariaLabel="任务状态筛选"
+            value={state}
+            onValueChange={(value) => updateParam("state", value)}
+            options={stateOptions}
+          />
+          {hasActiveFilters && (
+            <Button size="sm" className="h-8" onClick={resetFilters}>
+              重置
+            </Button>
+          )}
+        </div>
         {loading ? (
           <LoadingPanel />
         ) : (
@@ -218,7 +323,7 @@ export function JobsPage() {
             selected={selected}
             onSelectionChange={setSelected}
             isRowSelectable={canDeleteJob}
-            emptyText="暂无批量任务"
+            emptyText={hasActiveFilters ? "没有符合筛选条件的任务" : "暂无批量任务"}
           />
         )}
         <Pagination
@@ -226,7 +331,7 @@ export function JobsPage() {
           totalPages={totalPages}
           pageSize={pageSize}
           onPageSizeChange={changePageSize}
-          onPageChange={setPage}
+          onPageChange={(value) => updateParam("page", String(value))}
         />
       </Card>
       {selected.size > 0 && (

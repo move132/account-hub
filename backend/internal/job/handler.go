@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"account-hub/internal/audit"
 	"account-hub/internal/auth"
@@ -113,8 +114,16 @@ func (h *Handler) targets(ctx context.Context, targetKind string, ids []string) 
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
 	page, pageSize := queryInt(r, "page", 1), queryInt(r, "page_size", 20)
-	items, total, err := h.manager.List(r.Context(), page, pageSize)
+	items, total, err := h.manager.List(r.Context(), ListFilter{
+		Page:       page,
+		PageSize:   pageSize,
+		Search:     strings.TrimSpace(query.Get("search")),
+		TargetKind: strings.TrimSpace(query.Get("target_kind")),
+		Action:     strings.TrimSpace(query.Get("action")),
+		State:      strings.TrimSpace(query.Get("state")),
+	})
 	if err != nil {
 		httpserver.ReportError(w, r, err, "JOB_LIST_FAILED", "查询任务失败")
 		return

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -274,23 +275,61 @@ func (m *Manager) Get(ctx context.Context, id string, withItems bool) (Job, erro
 	}
 	return result, nil
 }
-func (m *Manager) List(ctx context.Context, page, pageSize int) ([]Job, int, error) {
-	if page < 1 {
-		page = 1
+
+type ListFilter struct {
+	Page       int
+	PageSize   int
+	Search     string
+	TargetKind string
+	Action     string
+	State      string
+}
+
+func escapeLike(value string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)
+}
+
+func (m *Manager) List(ctx context.Context, filter ListFilter) ([]Job, int, error) {
+	if filter.Page < 1 {
+		filter.Page = 1
 	}
-	if pageSize < 1 || pageSize > 500 {
-		pageSize = 20
+	if filter.PageSize < 1 || filter.PageSize > 500 {
+		filter.PageSize = 20
 	}
+	where := []string{"1=1"}
+	args := make([]any, 0, 6)
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		pattern := "%" + escapeLike(search) + "%"
+		where = append(where, `(jobs.id LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM job_items i WHERE i.job_id = jobs.id AND (i.target_label LIKE ? ESCAPE '\' OR COALESCE(i.target_id, '') LIKE ? ESCAPE '\')))`)
+		args = append(args, pattern, pattern, pattern)
+	}
+	switch filter.TargetKind {
+	case "token", "dreamina":
+		where = append(where, "jobs.target_kind = ?")
+		args = append(args, filter.TargetKind)
+	}
+	switch filter.Action {
+	case "import", "check", "refresh", "enable", "disable", "delete":
+		where = append(where, "jobs.action = ?")
+		args = append(args, filter.Action)
+	}
+	switch filter.State {
+	case "queued", "running", "succeeded", "partially_succeeded", "failed", "cancelled":
+		where = append(where, "jobs.state = ?")
+		args = append(args, filter.State)
+	}
+	clause := strings.Join(where, " AND ")
 	var total int
-	if err := m.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM jobs").Scan(&total); err != nil {
+	if err := m.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM jobs WHERE "+clause, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := m.db.QueryContext(ctx, "SELECT "+jobColumns+" FROM jobs ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", pageSize, (page-1)*pageSize)
+	queryArgs := append(append([]any{}, args...), filter.PageSize, (filter.Page-1)*filter.PageSize)
+	rows, err := m.db.QueryContext(ctx, "SELECT "+jobColumns+" FROM jobs WHERE "+clause+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", queryArgs...)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
-	result := make([]Job, 0, pageSize)
+	result := make([]Job, 0, filter.PageSize)
 	for rows.Next() {
 		item, err := scanJob(rows)
 		if err != nil {
