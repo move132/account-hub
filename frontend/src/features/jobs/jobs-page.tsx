@@ -121,14 +121,13 @@ export function JobsPage() {
           const next = new Set([...current].filter((id) => deletable.has(id)));
           return next.size === current.size ? current : next;
         });
-        if (detailId && detailActive) setDetail(await fetchJob(detailId));
       } catch (error) {
         if (!quiet) notify("任务加载失败", errorMessage(error), "danger");
       } finally {
         if (!quiet) setLoading(false);
       }
     },
-    [page, pageSize, debouncedSearch, targetKind, action, state, detailId, detailActive, notify],
+    [page, pageSize, debouncedSearch, targetKind, action, state, notify],
   );
 
   useEffect(() => {
@@ -136,6 +135,23 @@ export function JobsPage() {
     const timer = setInterval(() => void load(true), 3000);
     return () => clearInterval(timer);
   }, [load]);
+
+  useEffect(() => {
+    if (!detailId || !detailActive) return;
+    let cancelled = false;
+    const timer = setInterval(async () => {
+      try {
+        const latest = await fetchJob(detailId);
+        if (!cancelled) setDetail((current) => (current?.id === detailId ? latest : current));
+      } catch {
+        // Ignore transient errors during background polling.
+      }
+    }, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [detailId, detailActive]);
 
   const changePageSize = (value: number) => {
     updateParam("page_size", String(parsePageSize(value)));
