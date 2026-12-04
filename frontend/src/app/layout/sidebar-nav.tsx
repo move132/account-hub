@@ -1,4 +1,5 @@
 import { NavLink } from "react-router-dom";
+import BookOpenText from "lucide-react/dist/esm/icons/book-open-text.mjs";
 import Key from "lucide-react/dist/esm/icons/key.mjs";
 import LayoutDashboard from "lucide-react/dist/esm/icons/layout-dashboard.mjs";
 import ListTodo from "lucide-react/dist/esm/icons/list-todo.mjs";
@@ -25,6 +26,10 @@ const navGroups = [
       { to: "/runtime-logs", label: "实时日志", icon: SquareTerminal },
       { to: "/settings", label: "系统设置", icon: Settings },
     ],
+  },
+  {
+    label: "文档",
+    items: [{ to: "/api-docs", label: "接口调用", icon: BookOpenText }],
   },
 ] as const;
 

@@ -1,0 +1,257 @@
+export type ParamLocation = "请求头" | "路径参数" | "查询参数" | "JSON 体";
+
+export interface ApiEndpointParam {
+  id: string;
+  name: string;
+  location: ParamLocation;
+  type: string;
+  required: boolean;
+  description: string;
+}
+
+export interface ApiEndpointDoc {
+  id: string;
+  title: string;
+  method: "GET" | "POST" | "PATCH" | "DELETE";
+  path: string;
+  summary: string;
+  params: ApiEndpointParam[];
+  curl: string;
+  response: string;
+}
+
+const p = (
+  name: string,
+  location: ParamLocation,
+  type: string,
+  required: boolean,
+  description: string,
+): ApiEndpointParam => ({
+  id: `${location}:${name}`,
+  name,
+  location,
+  type,
+  required,
+  description,
+});
+
+const authHeader = p("Authorization", "请求头", "字符串", true, "使用 Bearer <完整 API Key>。");
+const jsonHeader = p(
+  "Content-Type",
+  "请求头",
+  "字符串",
+  true,
+  "固定为 application/json，请求体上限 2 MiB 且不允许未定义字段。",
+);
+const idempotencyHeader = (example: string) =>
+  p(
+    "Idempotency-Key",
+    "请求头",
+    "字符串",
+    false,
+    `每次操作可选唯一标识，例如 ${example}，最长 200 个字符。重试同一请求时直接重放原结果。`,
+  );
+const idPathParam = p("id", "路径参数", "字符串", true, "目标 GPT 账号 ID，例如 tok_01j8x9m2k4p6q8r0s2t4v6w8y0。");
+
+const sampleToken = {
+  id: "tok_01j8x9m2k4p6q8r0s2t4v6w8y0",
+  name: "主力账号-01",
+  email: "demo@example.com",
+  access_token_masked: "eyJhbGci…9x2Q",
+  session_token_masked: "eyJhbGci…7kLp",
+  has_session_token: true,
+  access_expires_at: "2026-12-14T08:00:00Z",
+  status: "enabled",
+  check_state: "valid",
+  note: "",
+  version: 1,
+  created_at: 1796361600000,
+  updated_at: 1796361600000,
+};
+
+const formatJson = (value: unknown) => JSON.stringify(value, null, 2);
+
+export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
+  const base = origin || "http://127.0.0.1:8500";
+  return [
+    {
+      id: "list-tokens",
+      title: "查询 GPT 账号列表",
+      method: "GET",
+      path: "/api/v1/tokens",
+      summary: "分页查询 GPT 账号列表，返回脱敏凭证摘要与检测、刷新状态。",
+      params: [
+        authHeader,
+        p("page", "查询参数", "整数", false, "页码，从 1 开始，默认 1。"),
+        p("page_size", "查询参数", "整数", false, "每页条数，范围 1–500，默认 20（超出范围回退为 20）。"),
+        p("search", "查询参数", "字符串", false, "关键字模糊匹配 name、email 或 note。"),
+        p("status", "查询参数", "字符串", false, "按状态筛选，可选 enabled 或 disabled。"),
+        p("sort", "查询参数", "字符串", false, "排序字段，可选 created_at（默认）、updated_at、name、email、status。"),
+        p("order", "查询参数", "字符串", false, "排序方向，可选 desc（默认）或 asc。"),
+      ],
+      curl: [
+        `curl "${base}/api/v1/tokens?page=1&page_size=20&status=enabled" \\`,
+        `  -H "Authorization: Bearer $API_KEY"`,
+      ].join("\n"),
+      response: formatJson({
+        code: 200,
+        success: true,
+        data: { items: [sampleToken], page: 1, page_size: 20, total: 1, total_pages: 1 },
+        msg: "查询成功",
+        ts: 1796361605120,
+      }),
+    },
+    {
+      id: "create-token",
+      title: "新增 GPT 账号",
+      method: "POST",
+      path: "/api/v1/tokens",
+      summary: "创建单条 GPT 账号记录。若 access_token 或非空 session_token 已存在，返回 409 TOKEN_DUPLICATE。",
+      params: [
+        authHeader,
+        jsonHeader,
+        idempotencyHeader("create-20261204-001"),
+        p("access_token", "JSON 体", "字符串", true, "GPT Access Token（若含 Bearer 前缀会自动剥离），最大 256 KB。"),
+        p("session_token", "JSON 体", "字符串", false, "GPT Session Token，用于自动或手动刷新令牌，最大 256 KB。"),
+        p("name", "JSON 体", "字符串", false, "账号显示名称，最多 200 个字符。"),
+        p("email", "JSON 体", "字符串", false, "账号邮箱（自动转小写），最多 320 个字符。"),
+        p("access_expires_at", "JSON 体", "字符串", false, "Access Token 过期时间字符串，例如 2026-12-14T08:00:00Z。"),
+        p("status", "JSON 体", "字符串", false, "账号状态，可选 enabled（默认）或 disabled。"),
+        p("note", "JSON 体", "字符串", false, "备注说明，最多 2000 个字符。"),
+      ],
+      curl: [
+        `curl -X POST "${base}/api/v1/tokens" \\`,
+        `  -H "Authorization: Bearer $API_KEY" \\`,
+        `  -H "Content-Type: application/json" \\`,
+        `  -H "Idempotency-Key: create-$RUN_ID" \\`,
+        `  -d '{"name":"主力账号-01","email":"demo@example.com","access_token":"eyJhbGciOi...","session_token":"eyJhbGciOi...","status":"enabled"}'`,
+      ].join("\n"),
+      response: formatJson({
+        code: 201,
+        success: true,
+        data: { token: { ...sampleToken, check_state: "unchecked" } },
+        msg: "创建成功",
+        ts: 1796361600050,
+      }),
+    },
+    {
+      id: "get-token",
+      title: "查询单个 GPT 账号",
+      method: "GET",
+      path: "/api/v1/tokens/{id}",
+      summary: "按 ID 查询单条 GPT 账号的脱敏详情与当前乐观锁版本号 version。",
+      params: [authHeader, idPathParam],
+      curl: [`curl "${base}/api/v1/tokens/$TOKEN_ID" \\`, `  -H "Authorization: Bearer $API_KEY"`].join("\n"),
+      response: formatJson({
+        code: 200,
+        success: true,
+        data: { token: { ...sampleToken, last_checked_at: 1796361700000, version: 2 } },
+        msg: "查询成功",
+        ts: 1796361710000,
+      }),
+    },
+    {
+      id: "update-token",
+      title: "更新 GPT 账号",
+      method: "PATCH",
+      path: "/api/v1/tokens/{id}",
+      summary: "按需增量更新指定字段，采用 version 乐观锁防并发覆盖；版本不匹配时返回 409 VERSION_CONFLICT。",
+      params: [
+        authHeader,
+        jsonHeader,
+        idPathParam,
+        p("version", "JSON 体", "整数", true, "当前记录版本号（>= 1，可先通过查询接口获取），更新成功后自动 +1。"),
+        p("name", "JSON 体", "字符串", false, "新的显示名称，最多 200 个字符；省略则保持原值。"),
+        p("email", "JSON 体", "字符串", false, "新的邮箱（自动转小写），最多 320 个字符；省略则保持原值。"),
+        p("access_token", "JSON 体", "字符串", false, "新的 Access Token（传参时不能为空）；变更后 check_state 重置为 unchecked。"),
+        p("session_token", "JSON 体", "字符串", false, "新的 Session Token（传空字符串 \"\" 可清空）；省略则保持原值。"),
+        p("access_expires_at", "JSON 体", "字符串", false, "新的过期时间字符串（传空字符串 \"\" 可清空）；省略则保持原值。"),
+        p("status", "JSON 体", "字符串", false, "新的状态，可选 enabled 或 disabled。"),
+        p("note", "JSON 体", "字符串", false, "新的备注说明，最多 2000 个字符。"),
+      ],
+      curl: [
+        `curl -X PATCH "${base}/api/v1/tokens/$TOKEN_ID" \\`,
+        `  -H "Authorization: Bearer $API_KEY" \\`,
+        `  -H "Content-Type: application/json" \\`,
+        `  -d '{"version":2,"status":"disabled","note":"暂停自动调度"}'`,
+      ].join("\n"),
+      response: formatJson({
+        code: 200,
+        success: true,
+        data: { token: { ...sampleToken, status: "disabled", note: "暂停自动调度", version: 3 } },
+        msg: "更新成功",
+        ts: 1796361800020,
+      }),
+    },
+    {
+      id: "delete-token",
+      title: "删除 GPT 账号",
+      method: "DELETE",
+      path: "/api/v1/tokens/{id}",
+      summary: "永久删除指定 GPT 账号记录；若记录不存在则返回 404 TOKEN_NOT_FOUND。",
+      params: [authHeader, idPathParam],
+      curl: [`curl -X DELETE "${base}/api/v1/tokens/$TOKEN_ID" \\`, `  -H "Authorization: Bearer $API_KEY"`].join("\n"),
+      response: formatJson({
+        code: 200,
+        success: true,
+        data: {},
+        msg: "删除成功",
+        ts: 1796361900000,
+      }),
+    },
+    {
+      id: "check-token",
+      title: "检查 GPT 账号状态",
+      method: "POST",
+      path: "/api/v1/tokens/{id}/checks",
+      summary: "使用已保存的 access_token 请求上游验证有效性，更新 check_state（valid / invalid / error）、email 与 last_checked_at。",
+      params: [authHeader, idempotencyHeader("check-20261204-001"), idPathParam],
+      curl: [
+        `curl -X POST "${base}/api/v1/tokens/$TOKEN_ID/checks" \\`,
+        `  -H "Authorization: Bearer $API_KEY" \\`,
+        `  -H "Idempotency-Key: check-$RUN_ID"`,
+      ].join("\n"),
+      response: formatJson({
+        code: 200,
+        success: true,
+        data: { token: { ...sampleToken, last_checked_at: 1796362000000, version: 4 } },
+        msg: "检查成功",
+        ts: 1796362000350,
+      }),
+    },
+    {
+      id: "refresh-token",
+      title: "刷新 GPT 账号令牌",
+      method: "POST",
+      path: "/api/v1/tokens/{id}/refreshes",
+      summary: "使用该账号已保存的 session_token 向上游换取新 access_token 并完成校验；若记录未保存 session_token，返回 400 VALIDATION_FAILED。",
+      params: [
+        authHeader,
+        idempotencyHeader("refresh-20261204-001"),
+        p("id", "路径参数", "字符串", true, "目标 GPT 账号 ID（该记录必须已保存 session_token）。"),
+      ],
+      curl: [
+        `curl -X POST "${base}/api/v1/tokens/$TOKEN_ID/refreshes" \\`,
+        `  -H "Authorization: Bearer $API_KEY" \\`,
+        `  -H "Idempotency-Key: refresh-$RUN_ID"`,
+      ].join("\n"),
+      response: formatJson({
+        code: 200,
+        success: true,
+        data: {
+          token: {
+            ...sampleToken,
+            access_token_masked: "eyJhbGci…4mNz",
+            access_expires_at: "2026-12-21T08:00:00Z",
+            next_refresh_at: 1796966800000,
+            last_checked_at: 1796362100000,
+            last_refreshed_at: 1796362100000,
+            version: 5,
+          },
+        },
+        msg: "刷新成功",
+        ts: 1796362100480,
+      }),
+    },
+  ];
+}

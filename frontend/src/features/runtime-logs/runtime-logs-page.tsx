@@ -60,7 +60,7 @@ export function RuntimeLogsPage() {
         部分较早日志已被覆盖，当前显示最近记录。
       </p>}
       <div ref={viewport} role="log" aria-label="服务运行日志" aria-live="off" tabIndex={0}
-        className="h-[65vh] min-h-72 max-h-[760px] overflow-auto overscroll-contain bg-app-muted/40"
+        className="h-[65vh] min-h-72 max-h-full overflow-auto overscroll-contain bg-app-muted/40"
         onScroll={(event) => {
           const element = event.currentTarget;
           setFollow(element.scrollHeight - element.scrollTop - element.clientHeight < 32);

@@ -29,6 +29,9 @@ const AuditPage = lazy(() => import("@/features/audit/audit-page").then((module)
 const RuntimeLogsPage = lazy(() =>
   import("@/features/runtime-logs/runtime-logs-page").then((module) => ({ default: module.RuntimeLogsPage })),
 );
+const ApiDocsPage = lazy(() =>
+  import("@/features/api-docs/api-docs-page").then((module) => ({ default: module.ApiDocsPage })),
+);
 
 function FullScreenSpinner() {
   return (
@@ -61,6 +64,7 @@ export function AppRouter() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/audit-logs" element={<AuditPage />} />
             <Route path="/runtime-logs" element={<RuntimeLogsPage />} />
+            <Route path="/api-docs" element={<ApiDocsPage />} />
             <Route path="/account/password" element={<PasswordPage />} />
           </Route>
         </Route>

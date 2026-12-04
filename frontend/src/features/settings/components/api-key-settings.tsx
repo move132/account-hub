@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import Copy from "lucide-react/dist/esm/icons/copy.mjs";
 import Plus from "lucide-react/dist/esm/icons/plus.mjs";
 import Trash2 from "lucide-react/dist/esm/icons/trash-2.mjs";
@@ -168,9 +169,14 @@ export function ApiKeySettings({
             </div>
           </>
         )}
-        <p className="border-t border-app-border px-3 py-2 text-xs text-app-subtle sm:px-4">
-          请求头使用 <code>Authorization: Bearer &lt;API Key&gt;</code>，删除后立即失效。
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-app-border px-3 py-2 text-xs text-app-subtle sm:px-4">
+          <span>
+            请求头使用 <code>Authorization: Bearer &lt;API Key&gt;</code>，删除后立即失效。
+          </span>
+          <Link to="/api-docs" className="font-medium text-app-primary hover:underline">
+            查看接口调用说明
+          </Link>
+        </div>
       </Card>
 
       <Dialog
