@@ -239,13 +239,15 @@ export function JobsPage() {
         key: "progress",
         header: "进度",
         render: (job) => (
-          <div className="min-w-44">
-            <p className="text-xs">
-              {jobProcessed(job)} / {job.total}
-            </p>
-            <div className="mt-2">
-              <Progress value={job.total ? (jobProcessed(job) / job.total) * 100 : 0} />
-            </div>
+          <div className="flex items-center gap-1 min-w-20 max-w-35">
+            {job.total > 1 ? <>
+              <div className="flex-1">
+                <Progress value={job.total ? (jobProcessed(job) / job.total) * 100 : 0} />
+              </div> 
+              <div className="text-xs">
+                {jobProcessed(job)} / {job.total}
+              </div>
+            </>: null}
           </div>
         ),
       },
