@@ -79,8 +79,8 @@ export function RuntimeLogsPage() {
               entry.level === "ERROR" && "text-app-danger",
               entry.level === "DEBUG" && "text-app-info")}>{entry.level}</span>
             <div className="min-w-0 basis-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] sm:basis-auto sm:flex-1">
-              <span className={cn(entry.level === "ERROR" && "text-app-danger", entry.level === "WARN" && "text-app-warning")}>{entry.message}</span>
-              {entry.fields && <span className="text-app-subtle">{"  "}{entry.fields}</span>}
+              {entry.message && <span className={cn(entry.level === "ERROR" && "text-app-danger", entry.level === "WARN" && "text-app-warning")}>{entry.message}</span>}
+              {entry.fields && <span className="text-app-subtle">{entry.message ? "  " : ""}{entry.fields}</span>}
             </div>
           </div>)}
         </div>}
