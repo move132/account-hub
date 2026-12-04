@@ -1,6 +1,6 @@
 FROM node:24-alpine AS web-build
 WORKDIR /src/frontend
-COPY frontend/package.json frontend/package-lock.json ./
+COPY frontend/package.json ./
 RUN npm ci --ignore-scripts
 COPY frontend/ ./
 RUN npm run build
