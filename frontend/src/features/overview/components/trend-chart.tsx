@@ -219,7 +219,7 @@ export function TrendChart({ samples, provider }: { samples: Snapshot[]; provide
           ))}
         </div>
         <span>
-          北京时间 · {points.length > 1 ? `当前显示自 ${formatShortDateTime(points[0].at)}` : "首个记录点，下一次更新后形成折线"}
+          {points.length > 1 ? `当前显示自 ${formatShortDateTime(points[0].at)}` : "首个记录点，下一次更新后形成折线"}
         </span>
       </div>
     </div>

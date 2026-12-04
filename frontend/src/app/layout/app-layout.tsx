@@ -105,7 +105,7 @@ export function AppLayout() {
       />
       <main
         id="main-content"
-        className="min-h-screen bg-app-surface px-4 py-5 md:ml-60 md:px-6 lg:px-8 dark:bg-app-background"
+        className="min-h-[calc(100dvh-3rem)] bg-app-surface px-4 py-5 md:ml-60 md:min-h-dvh md:px-6 lg:px-8 dark:bg-app-background"
       >
         <div className="mx-auto max-w-[1440px] h-full">
           <Outlet />

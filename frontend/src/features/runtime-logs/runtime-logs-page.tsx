@@ -30,7 +30,7 @@ export function RuntimeLogsPage() {
     if (follow && viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
   }, [visible, follow]);
 
-  return <>
+  return <div className="flex h-[calc(100dvh-5.5rem)] min-h-[420px] flex-col md:h-[calc(100dvh-2.5rem)]">
     <PageHeader title="实时日志" description="查看服务运行情况、任务执行和请求异常" actions={<>
       <Button onClick={reconnect}>
         <RotateCw aria-hidden="true" className="size-3.5" />重新连接
@@ -39,7 +39,7 @@ export function RuntimeLogsPage() {
         <Eraser aria-hidden="true" className="size-3.5" />清空当前视图
       </Button>
     </>} />
-    <Card>
+    <Card className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 border-b border-app-border px-4 py-3">
         <div className="relative min-w-44 flex-1 sm:max-w-sm">
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-app-subtle" />
@@ -60,12 +60,12 @@ export function RuntimeLogsPage() {
         部分较早日志已被覆盖，当前显示最近记录。
       </p>}
       <div ref={viewport} role="log" aria-label="服务运行日志" aria-live="off" tabIndex={0}
-        className="h-[65vh] min-h-72 max-h-full overflow-auto overscroll-contain bg-app-muted/40"
+        className="min-h-0 flex-1 overflow-auto overscroll-contain bg-app-muted/40"
         onScroll={(event) => {
           const element = event.currentTarget;
           setFollow(element.scrollHeight - element.scrollTop - element.clientHeight < 32);
         }}>
-        {visible.length === 0 ? <div className="grid h-full min-h-72 place-items-center px-4 py-12 text-center">
+        {visible.length === 0 ? <div className="grid h-full place-items-center px-4 py-12 text-center">
           <div className="grid justify-items-center gap-3 text-app-subtle">
             {connection !== "connected" && items.length === 0 ? <Spinner /> : <SquareTerminal aria-hidden="true" className="size-7" />}
             <p className="text-sm">{query.trim() || level !== "all" ? "没有匹配的日志" : connection === "connected" ? "等待新的运行日志…" : "正在连接运行日志…"}</p>
@@ -86,9 +86,9 @@ export function RuntimeLogsPage() {
         </div>}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-app-border px-4 py-2 text-xs text-app-subtle">
-        <span>显示 {visible.length} / {items.length} 条 · 北京时间</span>
+        <span>显示 {visible.length} / {items.length} 条</span>
         <span>保留最近 {maxLogEntries.toLocaleString("zh-CN")} 条，服务重启后重新记录</span>
       </div>
     </Card>
-  </>;
+  </div>;
 }
