@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import ChevronRight from "lucide-react/dist/esm/icons/chevron-right.mjs";
 import KeyRound from "lucide-react/dist/esm/icons/key-round.mjs";
-import { Button, Card, DataTable, PageHeader, cn, type Column } from "@/components/ui";
+import { Badge, Button, Card, DataTable, PageHeader, cn, type Column } from "@/components/ui";
 import { CodeBlock } from "@/components/ui/code-block";
 import { buildApiEndpointDocs, type ApiEndpointDoc, type ApiEndpointParam } from "./api-docs-data";
 
@@ -54,8 +54,9 @@ function EndpointItem({ doc, defaultOpen }: { doc: ApiEndpointDoc; defaultOpen: 
           className={cn("size-3.5 shrink-0 text-app-subtle transition-transform", open && "rotate-90")}
         />
         <span className="text-xs font-semibold text-app-foreground">{doc.title}</span>
+        <Badge tone="warning">{doc.method} </Badge>
         <code className="font-mono text-xs text-app-subtle">
-          {doc.method} {doc.path}
+          {doc.path}
         </code>
       </summary>
       {open && (

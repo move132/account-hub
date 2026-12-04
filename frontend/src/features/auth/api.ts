@@ -6,7 +6,7 @@ export function changePassword(payload: {
   confirm_password: string;
 }) {
   return api("/api/v1/auth/password", {
-    method: "PATCH",
+    method: "POST",
     ...jsonBody(payload),
   });
 }

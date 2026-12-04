@@ -43,7 +43,7 @@ export function updateDreaminaAccount(id: string, form: DreaminaFormValues) {
   const payload: Record<string, unknown> = { email: form.email, status: form.status, note: form.note };
   if (form.password) payload.password = form.password;
   if (form.session_id) payload.session_id = form.session_id;
-  return api(accountPath(id), { method: "PATCH", ...jsonBody(payload) });
+  return api(accountPath(id), { method: "POST", ...jsonBody(payload) });
 }
 
 export function deleteDreaminaAccount(id: string) {

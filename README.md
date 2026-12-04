@@ -147,7 +147,7 @@ API Key 直接用于现有 Token 接口，通过请求头 `Authorization: Bearer
 | --- | --- |
 | 列表、详情 | `GET /api/v1/tokens`、`GET /api/v1/tokens/{id}`、`GET /api/v1/tokens/by-email` |
 | 新增 | `POST /api/v1/tokens` |
-| 修改 | `PATCH /api/v1/tokens/{id}` |
+| 修改 | `POST /api/v1/tokens/{id}` |
 | 删除 | `DELETE /api/v1/tokens/{id}` |
 | 检查、刷新 | `POST /api/v1/tokens/{id}/checks`、`POST /api/v1/tokens/{id}/refreshes` |
 
@@ -192,7 +192,7 @@ curl -sS -X POST "$BASE_URL/api/v1/tokens" \
 
 
 # 4. 修改账号
-curl -sS -X PATCH "$BASE_URL/api/v1/tokens/$TOKEN_ID" \
+curl -sS -X POST "$BASE_URL/api/v1/tokens/$TOKEN_ID" \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
   --data-raw '{
@@ -230,7 +230,7 @@ curl -sS -X DELETE "$BASE_URL/api/v1/tokens/$TOKEN_ID" \
 
 上述接口同时支持原有 Cookie 登录态；Cookie 写请求仍校验 CSRF。提供 Authorization 请求头时必须使用有效 API Key，否则返回 `401`，不回退到 Cookie。API Key 不授权设置、密码、导入导出、内容、任务或即梦账号接口；这些接口继续使用管理员登录态。
 
-Key 管理复用 `GET/PATCH /api/v1/settings`，由管理员 Cookie 与 CSRF 保护：GET 增加 `data.api_keys`；PATCH 的 Key 操作独立提交，不与 `settings` 更新混用。
+Key 管理复用 `GET/POST /api/v1/settings`，由管理员 Cookie 与 CSRF 保护：GET 增加 `data.api_keys`；POST 的 Key 操作独立提交，不与 `settings` 更新混用。
 
 ```json
 {"api_key_action":{"action":"create","name":"自动化脚本"}}

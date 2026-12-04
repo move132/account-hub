@@ -8,19 +8,19 @@ export function fetchSettings() {
 }
 
 export function updateSettings(settings: Record<string, SettingValue>) {
-  return api<{ settings: Setting[] }>(SETTINGS_PATH, { method: "PATCH", ...jsonBody({ settings }) });
+  return api<{ settings: Setting[] }>(SETTINGS_PATH, { method: "POST", ...jsonBody({ settings }) });
 }
 
 export function createApiKey(name: string) {
   return api<ApiKeySecret>(SETTINGS_PATH, {
-    method: "PATCH",
+    method: "POST",
     ...jsonBody({ api_key_action: { action: "create", name } }),
   });
 }
 
 export function deleteApiKey(id: string) {
   return api(SETTINGS_PATH, {
-    method: "PATCH",
+    method: "POST",
     ...jsonBody({ api_key_action: { action: "delete", id } }),
   });
 }

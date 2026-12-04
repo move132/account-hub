@@ -47,6 +47,17 @@ type EditView struct {
 	SessionToken string `json:"session_token"`
 }
 
+type UpdateView struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Email           string `json:"email"`
+	HasSessionToken bool   `json:"has_session_token"`
+	Status          string `json:"status"`
+	CheckState      string `json:"check_state"`
+	Note            string `json:"note"`
+	UpdatedAt       int64  `json:"updated_at"`
+}
+
 type CreateInput struct {
 	Name            string `json:"name"`
 	Email           string `json:"email"`

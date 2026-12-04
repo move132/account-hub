@@ -12,7 +12,7 @@ export interface ApiEndpointParam {
 export interface ApiEndpointDoc {
   id: string;
   title: string;
-  method: "GET" | "POST" | "PATCH" | "DELETE";
+  method: "GET" | "POST" | "DELETE";
   path: string;
   summary: string;
   params: ApiEndpointParam[];
@@ -176,7 +176,7 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
     {
       id: "update-token",
       title: "更新 GPT 账号",
-      method: "PATCH",
+      method: "POST",
       path: "/api/v1/tokens/{id}",
       summary: "按需增量更新指定字段；不做乐观锁校验，请求体不接受 version，账号不存在返回 404 TOKEN_NOT_FOUND。",
       params: [
@@ -192,7 +192,7 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
         p("note", "JSON 体", "字符串", false, "新的备注说明，最多 2000 个字符。"),
       ],
       curl: [
-        `curl -X PATCH "${base}/api/v1/tokens/$TOKEN_ID" \\`,
+        `curl -X POST "${base}/api/v1/tokens/$TOKEN_ID" \\`,
         `  -H "Authorization: Bearer $API_KEY" \\`,
         `  -H "Content-Type: application/json" \\`,
         `  -d '{"status":"disabled","note":"暂停自动调度"}'`,
@@ -200,7 +200,18 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
       response: formatJson({
         code: 200,
         success: true,
-        data: { token: { ...sampleToken, status: "disabled", note: "暂停自动调度" } },
+        data: {
+          token: {
+            id: sampleToken.id,
+            name: sampleToken.name,
+            email: sampleToken.email,
+            has_session_token: sampleToken.has_session_token,
+            status: "disabled",
+            check_state: "valid",
+            note: "暂停自动调度",
+            updated_at: 1796361800000,
+          },
+        },
         msg: "更新成功",
         ts: 1796361800020,
       }),

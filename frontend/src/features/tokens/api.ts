@@ -64,7 +64,7 @@ export function updateToken(id: string, form: TokenFormValues) {
   };
   if (form.access_token) payload.access_token = form.access_token;
   if (form.session_token) payload.session_token = form.session_token;
-  return api(`/api/v1/tokens/${encodeURIComponent(id)}`, { method: "PATCH", ...jsonBody(payload) });
+  return api(`/api/v1/tokens/${encodeURIComponent(id)}`, { method: "POST", ...jsonBody(payload) });
 }
 
 export function deleteToken(id: string) {

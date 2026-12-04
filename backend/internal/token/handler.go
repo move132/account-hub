@@ -126,7 +126,16 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.log(r, "token_update", item.ID, "更新 GPT账号")
-	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "更新成功")
+	httpserver.Write(w, http.StatusOK, map[string]any{"token": UpdateView{
+		ID:              item.ID,
+		Name:            item.Name,
+		Email:           item.Email,
+		HasSessionToken: item.HasSessionToken,
+		Status:          item.Status,
+		CheckState:      item.CheckState,
+		Note:            item.Note,
+		UpdatedAt:       item.UpdatedAt,
+	}}, "更新成功")
 }
 
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {

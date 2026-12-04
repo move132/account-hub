@@ -18,7 +18,7 @@ export default defineConfig({
   server: {
     port: 8501,
     proxy: {
-      "/api": "http://127.0.0.1:8500",
+      "/api/": "http://127.0.0.1:8500",
       "/health": "http://127.0.0.1:8500",
     },
   },
