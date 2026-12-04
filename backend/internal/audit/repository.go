@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"account-hub/pkg/principal"
@@ -94,20 +95,60 @@ func (r *Repository) LogTx(ctx context.Context, db sqlite.DBTX, entry Entry) (er
 	return err
 }
 
-func (r *Repository) List(ctx context.Context, page, pageSize int) ([]Entry, int, error) {
+type ListFilter struct {
+	Page       int
+	PageSize   int
+	Search     string
+	TargetKind string
+	Action     string
+	From       *int64
+	To         *int64
+}
+
+func escapeLike(value string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)
+}
+
+func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Entry, int, error) {
+	page, pageSize := filter.Page, filter.PageSize
 	if page < 1 {
 		page = 1
 	}
 	if pageSize < 1 || pageSize > 500 {
 		pageSize = 20
 	}
+	where := []string{"1=1"}
+	args := make([]any, 0, 10)
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		pattern := "%" + escapeLike(search) + "%"
+		where = append(where, `(summary LIKE ? ESCAPE '\' OR COALESCE(target_id, '') LIKE ? ESCAPE '\' OR request_id LIKE ? ESCAPE '\' OR remote_addr LIKE ? ESCAPE '\' OR COALESCE(api_key_id, '') LIKE ? ESCAPE '\' OR action LIKE ? ESCAPE '\')`)
+		args = append(args, pattern, pattern, pattern, pattern, pattern, pattern)
+	}
+	if targetKind := strings.TrimSpace(filter.TargetKind); targetKind != "" && targetKind != "all" {
+		where = append(where, "target_kind = ?")
+		args = append(args, targetKind)
+	}
+	if action := strings.TrimSpace(filter.Action); action != "" && action != "all" {
+		where = append(where, "action = ?")
+		args = append(args, action)
+	}
+	if filter.From != nil {
+		where = append(where, "created_at >= ?")
+		args = append(args, *filter.From)
+	}
+	if filter.To != nil {
+		where = append(where, "created_at <= ?")
+		args = append(args, *filter.To)
+	}
+	whereClause := strings.Join(where, " AND ")
 	var total int
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM audit_logs").Scan(&total); err != nil {
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM audit_logs WHERE "+whereClause, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
+	queryArgs := append(append(make([]any, 0, len(args)+2), args...), pageSize, (page-1)*pageSize)
 	rows, err := r.db.QueryContext(ctx, `SELECT id, COALESCE(admin_id, ''), action, target_kind,
         COALESCE(target_id, ''), summary, request_id, remote_addr, created_at, COALESCE(api_key_id, '')
-        FROM audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?`, pageSize, (page-1)*pageSize)
+        FROM audit_logs WHERE `+whereClause+` ORDER BY created_at DESC LIMIT ? OFFSET ?`, queryArgs...)
 	if err != nil {
 		return nil, 0, err
 	}

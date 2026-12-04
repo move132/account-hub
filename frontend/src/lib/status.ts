@@ -125,3 +125,27 @@ export function auditActionLabel(value: string) {
 export function targetKindLabel(value: string) {
   return targetKindLabels[value] || value || "—";
 }
+
+function auditActionTargetKind(action: string): string {
+  if (action.includes("_batch_") || action.startsWith("job_")) return "job";
+  if (action.startsWith("token_")) return "token";
+  if (action.startsWith("dreamina_")) return "dreamina";
+  if (action.startsWith("api_key_")) return "api_key";
+  if (action === "history_cleanup" || action === "settings_update") return "settings";
+  return "auth";
+}
+
+export const auditTargetKindOptions = [
+  { value: "all", label: "全部类型" },
+  ...Object.entries(targetKindLabels).map(([value, label]) => ({ value, label })),
+];
+
+export function getAuditActionOptions(targetKind = "all") {
+  const entries = Object.entries(auditActionLabels).filter(
+    ([action]) => !targetKind || targetKind === "all" || auditActionTargetKind(action) === targetKind,
+  );
+  return [
+    { value: "all", label: "全部动作" },
+    ...entries.map(([value, label]) => ({ value, label })),
+  ];
+}

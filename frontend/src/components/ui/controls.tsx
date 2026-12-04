@@ -95,9 +95,10 @@ export function Select({
         <RadixSelect.Content
           position="popper"
           sideOffset={6}
-          className="z-50 overflow-hidden rounded-lg border border-app-border bg-app-surface p-1 shadow-xl"
+          collisionPadding={10}
+          className="z-50 overflow-hidden rounded-lg border border-app-border bg-app-surface shadow-xl"
         >
-          <RadixSelect.Viewport>
+          <RadixSelect.Viewport className="max-h-72 overflow-y-auto p-1">
             {options.map((option) => (
               <RadixSelect.Item
                 key={option.value}

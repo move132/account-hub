@@ -3,6 +3,7 @@ package audit
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"account-hub/pkg/httpserver"
 )
@@ -12,9 +13,18 @@ type Handler struct{ repository *Repository }
 func NewHandler(repository *Repository) *Handler { return &Handler{repository: repository} }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	page := parseInt(r.URL.Query().Get("page"), 1)
-	pageSize := parseInt(r.URL.Query().Get("page_size"), 20)
-	items, total, err := h.repository.List(r.Context(), page, pageSize)
+	query := r.URL.Query()
+	page := parseInt(query.Get("page"), 1)
+	pageSize := parseInt(query.Get("page_size"), 20)
+	items, total, err := h.repository.List(r.Context(), ListFilter{
+		Page:       page,
+		PageSize:   pageSize,
+		Search:     strings.TrimSpace(query.Get("search")),
+		TargetKind: strings.TrimSpace(query.Get("target_kind")),
+		Action:     strings.TrimSpace(query.Get("action")),
+		From:       parseOptionalInt64(query.Get("from")),
+		To:         parseOptionalInt64(query.Get("to")),
+	})
 	if err != nil {
 		httpserver.Error(w, r, http.StatusInternalServerError, "AUDIT_LIST_FAILED", "查询审计日志失败", nil)
 		return
@@ -35,4 +45,16 @@ func parseInt(value string, fallback int) int {
 		return fallback
 	}
 	return parsed
+}
+
+func parseOptionalInt64(value string) *int64 {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return nil
+	}
+	parsed, err := strconv.ParseInt(trimmed, 10, 64)
+	if err != nil {
+		return nil
+	}
+	return &parsed
 }

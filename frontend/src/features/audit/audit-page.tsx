@@ -1,11 +1,35 @@
-import { useCallback, useEffect, useState } from "react";
-import { Badge, Card, DataTable, LoadingPanel, PageHeader, Pagination, type Column } from "@/components/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  DatePicker,
+  Input,
+  LoadingPanel,
+  PageHeader,
+  Pagination,
+  Select,
+  type Column,
+} from "@/components/ui";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { errorMessage } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { dayjs, SHANGHAI_TZ } from "@/lib/dayjs";
+import { formatDateTime, parseIsoDate } from "@/lib/format";
 import { parsePageSize } from "@/lib/pagination";
-import { auditActionLabel, targetKindLabel } from "@/lib/status";
+import { auditActionLabel, auditTargetKindOptions, getAuditActionOptions, targetKindLabel } from "@/lib/status";
 import { useToast } from "@/providers/toast-provider";
 import { fetchAuditLogs, type AuditEntry } from "./api";
+
+type AuditFilterKey = "page" | "page_size" | "search" | "target_kind" | "action" | "start_date" | "end_date";
+
+function toDateBoundaryMs(value: string, endOfDay: boolean): number | undefined {
+  if (!parseIsoDate(value)) return undefined;
+  const start = dayjs.tz(`${value} 00:00:00`, SHANGHAI_TZ);
+  if (!start.isValid()) return undefined;
+  return endOfDay ? start.add(1, "day").valueOf() - 1 : start.valueOf();
+}
 
 const columns: Array<Column<AuditEntry>> = [
   {
@@ -49,46 +73,153 @@ const columns: Array<Column<AuditEntry>> = [
 ];
 
 export function AuditPage() {
+  const [params, setParams] = useSearchParams();
+  const page = Math.max(1, Number(params.get("page") || 1));
+  const pageSize = parsePageSize(params.get("page_size"));
+  const search = params.get("search") || "";
+  const debouncedSearch = useDebouncedValue(search, 300);
+  const targetKind = params.get("target_kind") || "all";
+  const rawAction = params.get("action") || "all";
+  const startDate = params.get("start_date") || "";
+  const endDate = params.get("end_date") || "";
+  const actionOptions = useMemo(() => getAuditActionOptions(targetKind), [targetKind]);
+  const action = actionOptions.some((option) => option.value === rawAction) ? rawAction : "all";
+  const hasActiveFilters =
+    Boolean(search.trim()) || targetKind !== "all" || action !== "all" || Boolean(startDate) || Boolean(endDate);
+
   const [items, setItems] = useState<AuditEntry[]>([]);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
   const { notify } = useToast();
 
+  const updateParam = useCallback(
+    (key: AuditFilterKey, value: string) => {
+      const next = new URLSearchParams(params);
+      if (!value || value === "all") next.delete(key);
+      else next.set(key, value);
+      if (key === "target_kind") {
+        const nextActions = getAuditActionOptions(value || "all");
+        const currentAction = next.get("action");
+        if (currentAction && !nextActions.some((option) => option.value === currentAction)) {
+          next.delete("action");
+        }
+      }
+      if (key !== "page") next.delete("page");
+      setParams(next);
+    },
+    [params, setParams],
+  );
+
+  const resetFilters = useCallback(() => {
+    const next = new URLSearchParams();
+    const rawPageSize = params.get("page_size");
+    if (rawPageSize) next.set("page_size", rawPageSize);
+    setParams(next);
+  }, [params, setParams]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchAuditLogs(page, pageSize);
+      const data = await fetchAuditLogs({
+        page,
+        pageSize,
+        search: debouncedSearch,
+        targetKind,
+        action,
+        from: toDateBoundaryMs(startDate, false),
+        to: toDateBoundaryMs(endDate, true),
+      });
       setItems(data.items);
+      setTotal(data.total);
       setTotalPages(data.total_pages);
     } catch (error) {
       notify("审计日志加载失败", errorMessage(error), "danger");
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, notify]);
+  }, [page, pageSize, debouncedSearch, targetKind, action, startDate, endDate, notify]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const changePageSize = (value: number) => {
-    setPageSize(parsePageSize(value));
-    setPage(1);
+    updateParam("page_size", String(parsePageSize(value)));
   };
 
   return (
     <>
-      <PageHeader title="审计日志" description="记录管理员登录、凭据变更、批量操作和设置修改" />
+      <PageHeader
+        title="审计日志"
+        description={`记录管理员登录、凭据变更、批量操作和设置修改 · 共 ${total} 条记录`}
+      />
       <Card>
-        {loading ? <LoadingPanel /> : <DataTable columns={columns} rows={items} emptyText="暂无审计记录" />}
+        <div className="flex min-h-14 flex-wrap items-center gap-3 border-b border-app-border p-3">
+          <Input
+            aria-label="搜索审计日志"
+            name="audit-search"
+            autoComplete="off"
+            spellCheck={false}
+            className="max-w-sm"
+            placeholder="搜索摘要、目标 ID、请求 ID 或来源地址…"
+            value={search}
+            onChange={(event) => updateParam("search", event.target.value)}
+          />
+          <Select
+            ariaLabel="目标类型筛选"
+            value={targetKind}
+            onValueChange={(value) => updateParam("target_kind", value)}
+            options={auditTargetKindOptions}
+          />
+          <Select
+            ariaLabel="操作动作筛选"
+            value={action}
+            onValueChange={(value) => updateParam("action", value)}
+            options={actionOptions}
+          />
+          <div className="flex items-center gap-1.5">
+            <DatePicker
+              aria-label="开始日期"
+              placeholder="开始日期"
+              className="w-36"
+              value={startDate}
+              max={endDate || undefined}
+              onValueChange={(value) => updateParam("start_date", value)}
+            />
+            <span aria-hidden="true" className="text-xs text-app-subtle">
+              至
+            </span>
+            <DatePicker
+              aria-label="结束日期"
+              placeholder="结束日期"
+              className="w-36"
+              value={endDate}
+              min={startDate || undefined}
+              onValueChange={(value) => updateParam("end_date", value)}
+            />
+          </div>
+          {hasActiveFilters && (
+            <Button size="sm" className="h-8" onClick={resetFilters}>
+              重置
+            </Button>
+          )}
+        </div>
+        {loading ? (
+          <LoadingPanel />
+        ) : (
+          <DataTable
+            columns={columns}
+            rows={items}
+            emptyText={hasActiveFilters ? "没有符合筛选条件的审计记录" : "暂无审计记录"}
+          />
+        )}
         <Pagination
           page={page}
           totalPages={totalPages}
           pageSize={pageSize}
           onPageSizeChange={changePageSize}
-          onPageChange={setPage}
+          onPageChange={(value) => updateParam("page", String(value))}
         />
       </Card>
     </>
