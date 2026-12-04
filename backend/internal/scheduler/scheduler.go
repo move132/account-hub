@@ -13,6 +13,7 @@ type Submitter interface {
 }
 type DueSource interface {
 	DueIDs(context.Context, int) ([]string, error)
+	TargetLabels(context.Context, []string) (map[string]string, error)
 }
 
 // Schedule belongs to application wiring; adding a provider does not add a
@@ -72,16 +73,25 @@ func (s *Scheduler) scan(ctx context.Context) {
 		if len(ids) == 0 {
 			continue
 		}
-		_, _, err = s.manager.Submit(ctx, job.Submission{TargetKind: schedule.TargetKind, Action: "refresh", Route: "scheduler/" + schedule.TargetKind, Targets: targets(ids)})
+		labels, err := schedule.Source.TargetLabels(ctx, ids)
+		if err != nil {
+			s.logger.Error("load due account labels", "target_kind", schedule.TargetKind, "error", err)
+			continue
+		}
+		_, _, err = s.manager.Submit(ctx, job.Submission{TargetKind: schedule.TargetKind, Action: "refresh", Route: "scheduler/" + schedule.TargetKind, Targets: targets(ids, labels)})
 		if err != nil {
 			s.logger.Debug("schedule account refresh", "target_kind", schedule.TargetKind, "error", err)
 		}
 	}
 }
-func targets(ids []string) []job.Target {
+func targets(ids []string, labels map[string]string) []job.Target {
 	result := make([]job.Target, 0, len(ids))
 	for _, id := range ids {
-		result = append(result, job.Target{ID: id, Label: id})
+		label := labels[id]
+		if label == "" {
+			label = id
+		}
+		result = append(result, job.Target{ID: id, Label: label})
 	}
 	return result
 }

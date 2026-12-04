@@ -268,7 +268,7 @@ func (m *Manager) Get(ctx context.Context, id string, withItems bool) (Job, erro
 		return Job{}, err
 	}
 	if withItems {
-		result.Items, err = m.items(ctx, id)
+		result.Items, err = m.items(ctx, id, result.TargetKind)
 		if err != nil {
 			return Job{}, err
 		}
@@ -297,11 +297,22 @@ func (m *Manager) List(ctx context.Context, filter ListFilter) ([]Job, int, erro
 		filter.PageSize = 20
 	}
 	where := []string{"1=1"}
-	args := make([]any, 0, 6)
+	args := make([]any, 0, 9)
 	if search := strings.TrimSpace(filter.Search); search != "" {
 		pattern := "%" + escapeLike(search) + "%"
-		where = append(where, `(jobs.id LIKE ? ESCAPE '\' OR EXISTS (SELECT 1 FROM job_items i WHERE i.job_id = jobs.id AND (i.target_label LIKE ? ESCAPE '\' OR COALESCE(i.target_id, '') LIKE ? ESCAPE '\')))`)
-		args = append(args, pattern, pattern, pattern)
+		where = append(where, `(jobs.id LIKE ? ESCAPE '\' OR EXISTS (
+			SELECT 1 FROM job_items i
+			LEFT JOIN tokens t ON jobs.target_kind = 'token' AND t.id = i.target_id
+			LEFT JOIN dreamina_accounts d ON jobs.target_kind = 'dreamina' AND d.id = i.target_id
+			WHERE i.job_id = jobs.id AND (
+				i.target_label LIKE ? ESCAPE '\'
+				OR COALESCE(i.target_id, '') LIKE ? ESCAPE '\'
+				OR COALESCE(t.email, '') LIKE ? ESCAPE '\'
+				OR COALESCE(t.name, '') LIKE ? ESCAPE '\'
+				OR COALESCE(d.email, '') LIKE ? ESCAPE '\'
+			)
+		))`)
+		args = append(args, pattern, pattern, pattern, pattern, pattern, pattern)
 	}
 	switch filter.TargetKind {
 	case "token", "dreamina":
@@ -361,10 +372,21 @@ func (m *Manager) Replay(ctx context.Context, actor, route, key, hash string) (J
 	return result, true, err
 }
 
-func (m *Manager) items(ctx context.Context, jobID string) ([]Item, error) {
-	rows, err := m.db.QueryContext(ctx, `SELECT id, job_id, COALESCE(target_id, ''), target_label, payload_json,
-        state, attempts, COALESCE(error_code, ''), COALESCE(error_message, ''), started_at, completed_at
-        FROM job_items WHERE job_id = ? ORDER BY rowid`, jobID)
+func (m *Manager) items(ctx context.Context, jobID, targetKind string) ([]Item, error) {
+	labelExpr := "i.target_label"
+	joinClause := ""
+	switch targetKind {
+	case "token":
+		labelExpr = "CASE WHEN COALESCE(t.email, '') <> '' THEN t.email WHEN COALESCE(t.name, '') <> '' THEN t.name ELSE i.target_label END"
+		joinClause = "LEFT JOIN tokens t ON t.id = i.target_id"
+	case "dreamina":
+		labelExpr = "CASE WHEN COALESCE(d.email, '') <> '' THEN d.email ELSE i.target_label END"
+		joinClause = "LEFT JOIN dreamina_accounts d ON d.id = i.target_id"
+	}
+	query := `SELECT i.id, i.job_id, COALESCE(i.target_id, ''), ` + labelExpr + `, i.payload_json,
+        i.state, i.attempts, COALESCE(i.error_code, ''), COALESCE(i.error_message, ''), i.started_at, i.completed_at
+        FROM job_items i ` + joinClause + ` WHERE i.job_id = ? ORDER BY i.rowid`
+	rows, err := m.db.QueryContext(ctx, query, jobID)
 	if err != nil {
 		return nil, err
 	}

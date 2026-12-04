@@ -219,6 +219,9 @@ func (s *Service) Check(ctx context.Context, id string) (View, error) {
 		return View{}, err
 	}
 	profile, operationErr := s.client.Check(ctx, record.AccessToken)
+	if profile.Email != "" {
+		attempt.TargetLabel = profile.Email
+	}
 	s.finishAttempt(&attempt, operationErr)
 	state := "valid"
 	if operationErr != nil {
@@ -266,6 +269,9 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 		if operationErr != nil {
 			operationErr = &refreshError{stage: refreshStageProfile, cause: operationErr}
 		}
+	}
+	if profile.Email != "" {
+		attempt.TargetLabel = profile.Email
 	}
 	s.finishAttempt(&attempt, operationErr)
 	writeCtx, cancel := completionContext(ctx)
