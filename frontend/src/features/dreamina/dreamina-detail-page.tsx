@@ -122,7 +122,7 @@ export function DreaminaDetailPage() {
         </div>
       </Card>
       <DreaminaAssetsDialog open={assetsOpen} onOpenChange={setAssetsOpen} accountId={item.id} email={item.email} hasSessionId={item.has_session_id} />
-      <AttemptHistoryCard attempts={attempts} emptyErrorPlaceholder="" resolveBadge={resolveAttemptBadge} />
+      <AttemptHistoryCard attempts={attempts} resolveBadge={resolveAttemptBadge} />
       <ConfirmDialog open={claimOpen} onOpenChange={(open) => { if (!claimingRef.current) setClaimOpen(open); }} title="领取即梦积分" description="该操作会调用即梦领取接口并产生真实副作用，确认继续吗？" confirmLabel={claiming ? "领取中…" : "确认领取"} pending={claiming} onConfirm={() => void claim()} />
     </>
   );

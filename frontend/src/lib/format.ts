@@ -43,6 +43,24 @@ export function formatBytes(value?: number): string {
   return `${Number((value / 1024 ** index).toFixed(2))} ${units[index]}`;
 }
 
+export function formatDuration(startedAt?: number, completedAt?: number, fallback = "—"): string {
+  if (
+    startedAt === undefined ||
+    completedAt === undefined ||
+    !Number.isFinite(startedAt) ||
+    !Number.isFinite(completedAt) ||
+    completedAt < startedAt
+  ) {
+    return fallback;
+  }
+  const ms = Math.round(completedAt - startedAt);
+  if (ms < 1000) return `${ms} ms`;
+  if (ms < 60_000) return `${Number((ms / 1000).toFixed(2))} s`;
+  const minutes = Math.floor(ms / 60_000);
+  const seconds = Math.round((ms % 60_000) / 1000);
+  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+}
+
 export function formatLocalDateParts(value: ConfigType): { date: string; time: string } {
   const parsed = dayjs(value);
   return {

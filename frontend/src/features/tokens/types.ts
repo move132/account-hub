@@ -35,9 +35,7 @@ export interface TokenFormValues {
   note: string;
 }
 
-export interface TokenAttempt extends AttemptRecord {
-  completed_at?: number;
-}
+export type TokenAttempt = AttemptRecord;
 
 export interface StorageUsage {
   used_bytes: number;
