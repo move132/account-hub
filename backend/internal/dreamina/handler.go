@@ -195,12 +195,28 @@ func (h *Handler) Assets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Attempts(w http.ResponseWriter, r *http.Request) {
-	items, err := h.service.Attempts(r.Context(), r.PathValue("id"), intQuery(r, "limit", 50))
+	page := max(intQuery(r, "page", 1), 1)
+	defaultSize := 10
+	if r.URL.Query().Get("page_size") == "" && r.URL.Query().Get("limit") != "" {
+		defaultSize = intQuery(r, "limit", 50)
+		if defaultSize < 1 || defaultSize > 100 {
+			defaultSize = 50
+		}
+	}
+	pageSize := intQuery(r, "page_size", defaultSize)
+	if pageSize < 1 || pageSize > 500 {
+		pageSize = 10
+	}
+	items, total, page, err := h.service.Attempts(r.Context(), r.PathValue("id"), page, pageSize)
 	if err != nil {
 		handleError(w, r, err, "查询执行记录失败")
 		return
 	}
-	httpserver.Write(w, http.StatusOK, map[string]any{"items": items}, "查询成功")
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+	httpserver.Write(w, http.StatusOK, map[string]any{"items": items, "page": page, "page_size": pageSize, "total": total, "total_pages": totalPages}, "查询成功")
 }
 
 func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {

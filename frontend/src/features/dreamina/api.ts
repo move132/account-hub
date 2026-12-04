@@ -1,3 +1,4 @@
+import type { AttemptPageData } from "@/components/shared";
 import { api, createRequestId, downloadApiFile, jsonBody } from "@/lib/api";
 import { asRecord } from "./media";
 import type { DreaminaAttempt, DreaminaEditView, DreaminaFormValues, DreaminaView } from "./types";
@@ -29,9 +30,9 @@ export async function fetchDreaminaAccountForEdit(id: string) {
   return data.account;
 }
 
-export async function fetchDreaminaAttempts(id: string) {
-  const data = await api<{ items: DreaminaAttempt[] }>(`${accountPath(id)}/attempts`);
-  return data.items;
+export function fetchDreaminaAttempts(id: string, params: { page: number; pageSize: number }) {
+  const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize) });
+  return api<AttemptPageData<DreaminaAttempt>>(`${accountPath(id)}/attempts?${query}`);
 }
 
 export function createDreaminaAccount(form: DreaminaFormValues) {

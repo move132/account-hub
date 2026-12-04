@@ -3,45 +3,46 @@ import { useParams } from "react-router-dom";
 import HardDrive from "lucide-react/dist/esm/icons/hard-drive.mjs";
 import { AttemptHistoryCard, DetailInfoItem } from "@/components/shared";
 import { Badge, Button, Card, CardHeader, Dialog, LoadingPanel, PageHeader } from "@/components/ui";
+import { useAttemptHistory } from "@/hooks/use-attempt-history";
 import { errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { accountStatusLabel, accountStatusTone, checkStateLabel, checkStateTone } from "@/lib/status";
 import { useToast } from "@/providers/toast-provider";
 import { fetchToken, fetchTokenAttempts, runTokenAction } from "./api";
-import type { TokenAttempt, TokenView } from "./types";
+import type { TokenView } from "./types";
 
 const TokenContentDialog = lazy(() => import("./components/token-content-dialog"));
 
 export function TokenDetailPage() {
   const { id = "" } = useParams();
   const [item, setItem] = useState<TokenView | null>(null);
-  const [attempts, setAttempts] = useState<TokenAttempt[]>([]);
   const [loading, setLoading] = useState(true);
   const [contentOpen, setContentOpen] = useState(false);
   const { notify } = useToast();
+  const history = useAttemptHistory(id, fetchTokenAttempts);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const loadAccount = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const [token, attemptItems] = await Promise.all([fetchToken(id), fetchTokenAttempts(id)]);
-      setItem(token);
-      setAttempts(attemptItems);
+      setItem(await fetchToken(id));
     } catch (error) {
       notify("加载失败", errorMessage(error), "danger");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [id, notify]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void loadAccount(); }, [loadAccount]);
 
   const run = async (action: "checks" | "refreshes") => {
     try {
       await runTokenAction(id, action);
       notify("操作完成");
-      await load();
     } catch (error) {
       notify("操作失败", errorMessage(error), "danger");
+    } finally {
+      history.reloadFirstPage();
+      await loadAccount(true);
     }
   };
 
@@ -75,7 +76,7 @@ export function TokenDetailPage() {
           <DetailInfoItem label="标注" value={item.note || "—"} />
         </dl>
       </Card>
-      <AttemptHistoryCard attempts={attempts} />
+      <AttemptHistoryCard history={history} />
     </>
   );
 }

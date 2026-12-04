@@ -1,3 +1,4 @@
+import type { AttemptPageData } from "@/components/shared";
 import { api, createRequestId, downloadApiFile, jsonBody } from "@/lib/api";
 import { contentPath } from "./content-utils";
 import type {
@@ -41,9 +42,9 @@ export async function fetchTokenForEdit(id: string) {
   return data.token;
 }
 
-export async function fetchTokenAttempts(id: string) {
-  const data = await api<{ items: TokenAttempt[] }>(`/api/v1/tokens/${encodeURIComponent(id)}/attempts`);
-  return data.items;
+export function fetchTokenAttempts(id: string, params: { page: number; pageSize: number }) {
+  const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize) });
+  return api<AttemptPageData<TokenAttempt>>(`/api/v1/tokens/${encodeURIComponent(id)}/attempts?${query}`);
 }
 
 export function createToken(form: TokenFormValues) {

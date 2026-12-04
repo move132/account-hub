@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { AttemptHistoryCard, DetailInfoItem, type AttemptRecord } from "@/components/shared";
 import { Badge, Button, Card, CardHeader, ConfirmDialog, LoadingPanel, PageHeader } from "@/components/ui";
+import { useAttemptHistory } from "@/hooks/use-attempt-history";
 import { createRequestId, errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { accountStatusLabel, accountStatusTone, checkStateLabel, checkStateTone } from "@/lib/status";
@@ -9,7 +10,7 @@ import { useToast } from "@/providers/toast-provider";
 import { claimDreaminaCredit, fetchDreaminaAccount, fetchDreaminaAttempts, fetchDreaminaCredit, runDreaminaAction } from "./api";
 import { claimErrorFeedback, claimFeedback, claimOperationFromError, readClaimOperation, type ClaimOperation } from "./claim-feedback";
 import { DreaminaAssetsDialog } from "./components/dreamina-assets-dialog";
-import type { DreaminaAttempt, DreaminaView } from "./types";
+import type { DreaminaView } from "./types";
 
 const resolveAttemptBadge = (attempt: AttemptRecord) =>
   attempt.error_code === "CLAIM_OUTCOME_UNCONFIRMED" ? { tone: "warning" as const, label: "待确认" } : null;
@@ -17,7 +18,6 @@ const resolveAttemptBadge = (attempt: AttemptRecord) =>
 export function DreaminaDetailPage() {
   const { id = "" } = useParams();
   const [item, setItem] = useState<DreaminaView | null>(null);
-  const [attempts, setAttempts] = useState<DreaminaAttempt[]>([]);
   const [loading, setLoading] = useState(true);
   const [claimOpen, setClaimOpen] = useState(false);
   const [assetsOpen, setAssetsOpen] = useState(false);
@@ -25,30 +25,31 @@ export function DreaminaDetailPage() {
   const [claiming, setClaiming] = useState(false);
   const claimingRef = useRef(false);
   const { notify } = useToast();
+  const history = useAttemptHistory(id, fetchDreaminaAttempts);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const loadAccount = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const [account, attemptItems] = await Promise.all([fetchDreaminaAccount(id), fetchDreaminaAttempts(id)]);
-      setItem(account);
-      setAttempts(attemptItems);
+      setItem(await fetchDreaminaAccount(id));
     } catch (error) {
       notify("加载失败", errorMessage(error), "danger");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [id, notify]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void loadAccount(); }, [loadAccount]);
   useEffect(() => { setClaimKey(""); setClaimOpen(false); }, [id]);
 
   const run = async (action: "checks" | "refreshes") => {
     try {
       await runDreaminaAction(id, action);
       notify("操作完成");
-      await load();
     } catch (error) {
       notify("操作失败", errorMessage(error), "danger");
+    } finally {
+      history.reloadFirstPage();
+      await loadAccount(true);
     }
   };
 
@@ -56,9 +57,11 @@ export function DreaminaDetailPage() {
     try {
       const data = await fetchDreaminaCredit(id);
       notify("积分查询成功", `当前余额：${data.balance || "—"}`, "info");
-      await load();
     } catch (error) {
       notify("积分查询失败", errorMessage(error), "danger");
+    } finally {
+      history.reloadFirstPage();
+      await loadAccount(true);
     }
   };
 
@@ -82,7 +85,8 @@ export function DreaminaDetailPage() {
       if (feedback.status !== "unconfirmed") setClaimKey("");
     } finally {
       setClaimOpen(false);
-      await load();
+      history.reloadFirstPage();
+      await loadAccount(true);
       if (operation?.balance_refreshed && operation.balance?.trim()) {
         const balance = operation.balance;
         setItem((current) => (current?.id === id ? { ...current, credit_balance: balance } : current));
@@ -122,7 +126,7 @@ export function DreaminaDetailPage() {
         </div>
       </Card>
       <DreaminaAssetsDialog open={assetsOpen} onOpenChange={setAssetsOpen} accountId={item.id} email={item.email} hasSessionId={item.has_session_id} />
-      <AttemptHistoryCard attempts={attempts} resolveBadge={resolveAttemptBadge} />
+      <AttemptHistoryCard history={history} resolveBadge={resolveAttemptBadge} />
       <ConfirmDialog open={claimOpen} onOpenChange={(open) => { if (!claimingRef.current) setClaimOpen(open); }} title="领取即梦积分" description="该操作会调用即梦领取接口并产生真实副作用，确认继续吗？" confirmLabel={claiming ? "领取中…" : "确认领取"} pending={claiming} onConfirm={() => void claim()} />
     </>
   );

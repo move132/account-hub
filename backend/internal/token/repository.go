@@ -307,31 +307,48 @@ func (r *Repository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *Repository) Attempts(ctx context.Context, tokenID string, limit int) ([]Attempt, error) {
-	if limit < 1 || limit > 100 {
-		limit = 50
+func (r *Repository) Attempts(ctx context.Context, tokenID string, page, pageSize int) ([]Attempt, int, int, error) {
+	if page < 1 {
+		page = 1
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT id, COALESCE(token_id, ''), target_label, operation, status,
-        COALESCE(error_code, ''), COALESCE(error_message, ''), started_at, completed_at
-        FROM token_refresh_attempts WHERE token_id = ? ORDER BY started_at DESC LIMIT ?`, tokenID, limit)
+	if pageSize < 1 || pageSize > 500 {
+		pageSize = 10
+	}
+	// The count and the page must read the same snapshot, otherwise rows inserted
+	// by the scheduler in between shift the offset and skip or repeat history.
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, page, err
+	}
+	defer tx.Rollback()
+	var total int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(1) FROM token_refresh_attempts WHERE token_id = ?", tokenID).Scan(&total); err != nil {
+		return nil, 0, page, err
+	}
+	if totalPages := (total + pageSize - 1) / pageSize; totalPages > 0 && page > totalPages {
+		page = totalPages
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, COALESCE(token_id, ''), target_label, operation, status,
+        COALESCE(error_code, ''), COALESCE(error_message, ''), started_at, completed_at
+        FROM token_refresh_attempts WHERE token_id = ? ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`, tokenID, pageSize, (page-1)*pageSize)
+	if err != nil {
+		return nil, 0, page, err
 	}
 	defer rows.Close()
-	result := make([]Attempt, 0, limit)
+	result := make([]Attempt, 0, pageSize)
 	for rows.Next() {
 		var item Attempt
 		var completed sql.NullInt64
 		if err := rows.Scan(&item.ID, &item.TokenID, &item.TargetLabel, &item.Operation, &item.Status,
 			&item.ErrorCode, &item.ErrorMessage, &item.StartedAt, &completed); err != nil {
-			return nil, err
+			return nil, 0, page, err
 		}
 		if completed.Valid {
 			item.CompletedAt = &completed.Int64
 		}
 		result = append(result, item)
 	}
-	return result, rows.Err()
+	return result, total, page, rows.Err()
 }
 
 func (r *Repository) DueIDs(ctx context.Context, now int64, limit int) ([]string, error) {

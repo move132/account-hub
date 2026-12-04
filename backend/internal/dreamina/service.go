@@ -295,11 +295,11 @@ func (s *Service) Assets(ctx context.Context, id string, offset, count int) (Ass
 	return page, nil
 }
 
-func (s *Service) Attempts(ctx context.Context, id string, limit int) ([]Attempt, error) {
+func (s *Service) Attempts(ctx context.Context, id string, page, pageSize int) ([]Attempt, int, int, error) {
 	if _, err := s.repository.Get(ctx, id); err != nil {
-		return nil, err
+		return nil, 0, page, err
 	}
-	return s.repository.Attempts(ctx, id, limit)
+	return s.repository.Attempts(ctx, id, page, pageSize)
 }
 
 func (s *Service) SetStatus(ctx context.Context, id, status string) error {

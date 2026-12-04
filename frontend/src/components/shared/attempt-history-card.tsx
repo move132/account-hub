@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Badge, Card, CardHeader, DataTable, type Column } from "@/components/ui";
+import { Badge, Card, CardHeader, DataTable, LoadingPanel, Pagination, Spinner, type Column } from "@/components/ui";
+import { cn } from "@/lib/cn";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { operationLabel, resultStatusLabel, resultStatusTone, type StatusTone } from "@/lib/status";
 
@@ -13,11 +14,30 @@ export interface AttemptRecord {
   completed_at?: number;
 }
 
+export interface AttemptPageData<T extends AttemptRecord = AttemptRecord> {
+  items: T[];
+  page: number;
+  page_size: number;
+  total: number;
+  total_pages: number;
+}
+
+export interface AttemptHistoryState {
+  items: AttemptRecord[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  loading: boolean;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
+}
+
 export function AttemptHistoryCard({
-  attempts,
+  history,
   resolveBadge,
 }: {
-  attempts: AttemptRecord[];
+  history: AttemptHistoryState;
   resolveBadge?: (attempt: AttemptRecord) => { tone: StatusTone; label: string } | null;
 }) {
   const columns = useMemo<Array<Column<AttemptRecord>>>(
@@ -73,12 +93,36 @@ export function AttemptHistoryCard({
     [resolveBadge],
   );
 
+  const initialLoading = history.loading && history.items.length === 0;
+
   return (
     <Card className="mt-4">
-      <CardHeader title="执行记录" />
-      <div className="[&_table]:min-w-[640px] [&_td]:py-3 [&_th]:py-3">
-        <DataTable columns={columns} rows={attempts} emptyText="暂无执行记录" />
-      </div>
+      <CardHeader
+        title="执行记录"
+        description={`共 ${history.total} 条记录`}
+        action={history.loading && !initialLoading ? <Spinner /> : undefined}
+      />
+      {initialLoading ? (
+        <LoadingPanel minHeight="min-h-36" />
+      ) : (
+        <div
+          className={cn(
+            "[&_table]:min-w-[640px] [&_td]:py-3 [&_th]:py-3 transition-opacity",
+            history.loading && "opacity-60",
+          )}
+        >
+          <DataTable columns={columns} rows={history.items} emptyText="暂无执行记录" />
+        </div>
+      )}
+      {history.total > 0 && (
+        <Pagination
+          page={history.page}
+          totalPages={history.totalPages}
+          pageSize={history.pageSize}
+          onPageSizeChange={history.onPageSizeChange}
+          onPageChange={history.onPageChange}
+        />
+      )}
     </Card>
   );
 }
