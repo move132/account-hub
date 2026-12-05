@@ -189,6 +189,9 @@ export function TokensPage() {
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             <Input aria-label="搜索 GPT账号" name="token-search" autoComplete="off" spellCheck={false} className="max-w-sm" placeholder="搜索名称、邮箱或标注…" value={search} onChange={(event) => updateParam("search", event.target.value)} />
             <Select ariaLabel="GPT账号状态筛选" value={status} onValueChange={(value) => updateParam("status", value)} options={statusFilterOptions} />
+            <IconButton aria-label="刷新列表" title="刷新列表" disabled={loading} onClick={() => void load()}>
+              <RefreshCw aria-hidden="true" className={loading ? "animate-spin" : undefined} />
+            </IconButton>
           </div>
           <BatchActionBar selectedCount={selected.size} entityLabel=" GPT账号" onBatchAction={batch} />
         </div>
