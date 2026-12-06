@@ -164,7 +164,9 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 		},
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /api/v1/overview", authHandler.Require(http.HandlerFunc(overview.NewHandler(db).Get)))
+	overviewHandler := overview.NewHandler(db)
+	mux.Handle("GET /api/v1/overview", authHandler.Require(http.HandlerFunc(overviewHandler.Get)))
+	mux.Handle("GET /api/v1/overview/job-stats", authHandler.Require(http.HandlerFunc(overviewHandler.JobStats)))
 	mux.HandleFunc("POST /api/v1/auth/login", authHandler.Login)
 	mux.Handle("POST /api/v1/auth/logout", authHandler.RequireMutation(http.HandlerFunc(authHandler.Logout)))
 	mux.Handle("GET /api/v1/auth/session", authHandler.Require(http.HandlerFunc(authHandler.CurrentSession)))

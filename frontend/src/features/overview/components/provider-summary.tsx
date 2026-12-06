@@ -3,7 +3,7 @@ import ArrowUpRight from "lucide-react/dist/esm/icons/arrow-up-right.mjs";
 import KeyRound from "lucide-react/dist/esm/icons/key-round.mjs";
 import UsersRound from "lucide-react/dist/esm/icons/users-round.mjs";
 import { Button, Card, cn } from "@/components/ui";
-import type { Counts, Provider } from "../trend";
+import type { Counts, Provider } from "../types";
 
 export function ProviderSummary({ provider, summary }: { provider: Provider; summary: Counts }) {
   const title = provider === "tokens" ? "GPT账号" : "即梦账号";
