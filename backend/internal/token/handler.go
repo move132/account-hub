@@ -60,11 +60,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := h.create(r.Context(), input)
 	if err != nil {
-		if IsUniqueError(err) {
-			httpserver.Error(w, r, http.StatusConflict, "TOKEN_DUPLICATE", "Access Token 或 Session Token 已存在", nil)
-		} else {
-			handleError(w, r, err, "创建 GPT账号失败")
-		}
+		handleError(w, r, err, "创建 GPT账号失败")
 		return
 	}
 	h.log(r, "token_create", item.ID, "创建 GPT账号")

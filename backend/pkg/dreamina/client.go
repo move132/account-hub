@@ -52,10 +52,6 @@ func NewClient(client *upstream.Client, timezone string) *Client {
 	}
 }
 
-func NewClientWithBases(client *upstream.Client, loginBase, commerceBase, assetsBase, timezone string) *Client {
-	return &Client{http: client, loginBase: strings.TrimRight(loginBase, "/"), commerceBase: strings.TrimRight(commerceBase, "/"), assetsBase: strings.TrimRight(assetsBase, "/"), timezone: timezone}
-}
-
 func (c *Client) Login(ctx context.Context, email, password string) (LoginResult, error) {
 	form := url.Values{}
 	form.Set("mix_mode", "1")

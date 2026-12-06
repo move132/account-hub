@@ -4,7 +4,6 @@ export type ThemeMode = "dark" | "light";
 
 interface ThemeContextValue {
   mode: ThemeMode;
-  setMode: (mode: ThemeMode) => void;
   toggleMode: () => void;
 }
 
@@ -39,7 +38,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       mode,
-      setMode,
       toggleMode: () => setMode((current) => (current === "dark" ? "light" : "dark")),
     }),
     [mode],

@@ -268,7 +268,7 @@ func NormalizeAssetPage(raw any, offset int) (AssetPage, error) {
 	if !ok {
 		return AssetPage{}, &upstream.Error{Code: upstream.InvalidResponse, Message: "即梦作品响应缺少 asset_list"}
 	}
-	page := AssetPage{Items: make([]AssetSummary, 0, len(entries)), Offset: offset, NextOffset: offset + len(entries), Legacy: raw}
+	page := AssetPage{Items: make([]AssetSummary, 0, len(entries)), Offset: offset, NextOffset: offset + len(entries)}
 	for _, entry := range entries {
 		item, ok := entry.(map[string]any)
 		if !ok {

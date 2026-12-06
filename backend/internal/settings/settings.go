@@ -203,11 +203,6 @@ func (s *Service) Update(ctx context.Context, updates map[string]any) ([]Item, e
 	return s.repository.update(ctx, updates, effects)
 }
 
-// Update persists settings only. Application-level effects belong to Service.
-func (r *Repository) Update(ctx context.Context, updates map[string]any) ([]Item, error) {
-	return r.update(ctx, updates, nil)
-}
-
 func (r *Repository) update(ctx context.Context, updates map[string]any, effects []ChangeEffect) ([]Item, error) {
 	if len(updates) == 0 {
 		return nil, apperror.New(apperror.Validation, "至少提供一个设置")

@@ -158,7 +158,7 @@ func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route
 			if err := tx.Rollback(); err != nil {
 				return Job{}, false, err
 			}
-			result, err := m.Get(ctx, existing.ResourceID, true)
+			result, err := m.Get(ctx, existing.ResourceID)
 			return result, true, err
 		}
 	}
@@ -232,7 +232,7 @@ func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route
 		return Job{}, false, err
 	}
 	m.signal(targetKind)
-	job, err := m.Get(ctx, jobID, true)
+	job, err := m.Get(ctx, jobID)
 	return job, false, err
 }
 
@@ -262,16 +262,14 @@ func scanJob(row rowScanner) (Job, error) {
 	}
 	return result, nil
 }
-func (m *Manager) Get(ctx context.Context, id string, withItems bool) (Job, error) {
+func (m *Manager) Get(ctx context.Context, id string) (Job, error) {
 	result, err := scanJob(m.db.QueryRowContext(ctx, "SELECT "+jobColumns+" FROM jobs WHERE id=?", id))
 	if err != nil {
 		return Job{}, err
 	}
-	if withItems {
-		result.Items, err = m.items(ctx, id, result.TargetKind)
-		if err != nil {
-			return Job{}, err
-		}
+	result.Items, err = m.items(ctx, id, result.TargetKind)
+	if err != nil {
+		return Job{}, err
 	}
 	return result, nil
 }
@@ -368,7 +366,7 @@ func (m *Manager) Replay(ctx context.Context, actor, route, key, hash string) (J
 	if record.ResourceType != "job" || record.ResourceID == "" {
 		return Job{}, false, idempotency.ErrUncertain
 	}
-	result, err := m.Get(ctx, record.ResourceID, true)
+	result, err := m.Get(ctx, record.ResourceID)
 	return result, true, err
 }
 

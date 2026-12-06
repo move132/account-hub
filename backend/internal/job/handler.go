@@ -139,7 +139,7 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	item, err := h.manager.Get(r.Context(), r.PathValue("id"), true)
+	item, err := h.manager.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, ErrNotFound) {

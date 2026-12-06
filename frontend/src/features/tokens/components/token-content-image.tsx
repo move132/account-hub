@@ -7,12 +7,10 @@ import { fetchTokenImage } from "../api";
 export function TokenContentImage({
   tokenId,
   fileId,
-  label = "聊天图片",
   onPreview,
 }: {
   tokenId: string;
   fileId: string;
-  label?: string;
   onPreview: () => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -55,10 +53,10 @@ export function TokenContentImage({
   return (
     <div ref={container} className="grid size-40 shrink-0 place-items-center overflow-hidden rounded-lg border border-app-border bg-app-muted">
       {url ? (
-        <Button variant="ghost" className="!h-full w-full !p-0" aria-label={`放大${label}`} onClick={onPreview}>
+        <Button variant="ghost" className="!h-full w-full !p-0" aria-label="放大聊天图片" onClick={onPreview}>
           <img
             src={url}
-            alt={label}
+            alt="聊天图片"
             width={160}
             height={160}
             loading="lazy"

@@ -35,10 +35,6 @@ func NewClient(client *upstream.Client) *Client {
 	return &Client{http: client, chatGPTBase: "https://chatgpt.com"}
 }
 
-func NewClientWithBase(client *upstream.Client, chatGPTBase string) *Client {
-	return &Client{http: client, chatGPTBase: strings.TrimRight(chatGPTBase, "/")}
-}
-
 func (c *Client) Check(ctx context.Context, accessToken string) (Profile, error) {
 	response, err := c.http.Do(ctx, func() (*http.Request, error) {
 		request, err := http.NewRequest(http.MethodGet, c.chatGPTBase+"/backend-api/me", nil)

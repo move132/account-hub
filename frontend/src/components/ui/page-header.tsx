@@ -7,28 +7,24 @@ export function PageHeader({
   title,
   description,
   backTo,
-  leading,
   actions,
 }: {
   title: string;
   description?: string;
   backTo?: string;
-  leading?: ReactNode;
   actions?: ReactNode;
 }) {
-  const leadingNode =
-    leading ??
-    (backTo ? (
-      <Button
-        asChild
-        variant="ghost"
-        className="w-9 shrink-0 bg-app-hover! px-0! text-app-subtle hover:text-app-foreground"
-      >
-        <Link to={backTo} aria-label="返回列表" title="返回列表">
-          <ArrowLeft aria-hidden="true" className="size-4" />
-        </Link>
-      </Button>
-    ) : null);
+  const leadingNode = backTo ? (
+    <Button
+      asChild
+      variant="ghost"
+      className="w-9 shrink-0 bg-app-hover! px-0! text-app-subtle hover:text-app-foreground"
+    >
+      <Link to={backTo} aria-label="返回列表" title="返回列表">
+        <ArrowLeft aria-hidden="true" className="size-4" />
+      </Link>
+    </Button>
+  ) : null;
 
   return (
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">

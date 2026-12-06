@@ -7,8 +7,6 @@ type (
 	CreditResult   = dreaminasdk.CreditResult
 	UpstreamClient = dreaminasdk.UpstreamClient
 	ClaimStatus    = dreaminasdk.ClaimStatus
-	ClaimDecision  = dreaminasdk.ClaimDecision
-	AssetSummary   = dreaminasdk.AssetSummary
 	AssetPage      = dreaminasdk.AssetPage
 )
 

@@ -18,7 +18,7 @@ type browserTransport struct {
 	client tlsclient.HttpClient
 }
 
-func newBrowserTransport(timeout time.Duration, proxyURL string, extraOptions ...tlsclient.HttpClientOption) (*browserTransport, error) {
+func newBrowserTransport(timeout time.Duration, proxyURL string) (*browserTransport, error) {
 	options := []tlsclient.HttpClientOption{
 		tlsclient.WithClientProfile(profiles.Chrome_150),
 		tlsclient.WithRandomTLSExtensionOrder(),
@@ -30,7 +30,6 @@ func newBrowserTransport(timeout time.Duration, proxyURL string, extraOptions ..
 	if proxyURL != "" {
 		options = append(options, tlsclient.WithProxyUrl(proxyURL))
 	}
-	options = append(options, extraOptions...)
 	client, err := tlsclient.NewHttpClient(tlsclient.NewNoopLogger(), options...)
 	if err != nil {
 		return nil, &Error{Code: NetworkError, Message: "无法创建浏览器请求客户端，请检查代理配置", Cause: err}

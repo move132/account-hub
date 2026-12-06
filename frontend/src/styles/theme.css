@@ -16,7 +16,6 @@
   --foreground: #151719;
   --muted-foreground: #697078;
   --primary: #0a9f74;
-  --primary-hover: #087f5e;
   --info: #2563eb;
   --success: #0a9f74;
   --warning: #c98209;
@@ -40,7 +39,6 @@
   --foreground: #f3f5f4;
   --muted-foreground: #858b87;
   --primary: #20d9a1;
-  --primary-hover: #3ae6b2;
   --info: #60a5fa;
   --success: #20d9a1;
   --warning: #f2b94b;
@@ -76,7 +74,6 @@
   --color-app-foreground: var(--foreground);
   --color-app-subtle: var(--muted-foreground);
   --color-app-primary: var(--primary);
-  --color-app-primary-hover: var(--primary-hover);
   --color-app-info: var(--info);
   --color-app-success: var(--success);
   --color-app-warning: var(--warning);

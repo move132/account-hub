@@ -30,9 +30,8 @@ import (
 )
 
 type Application struct {
-	config               Config
-	initialAdminPassword string
-	logger               *slog.Logger
+	config      Config
+	logger      *slog.Logger
 	runtimeLogs          *logging.Buffer
 	db                   *sql.DB
 	server               *http.Server
@@ -150,7 +149,7 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 	}
 
 	application := &Application{
-		config: config, initialAdminPassword: initialAdminPassword, logger: logger, runtimeLogs: runtimeLogs,
+		config: config, logger: logger, runtimeLogs: runtimeLogs,
 		db: db, jobs: jobManager, scheduler: jobScheduler,
 		upstreams: []*upstream.Client{upstreamClient, tokenUpstreamClient},
 		runErrors: make(chan error, 1), shutdownDone: make(chan struct{}),
@@ -240,7 +239,3 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 	}
 	return application, nil
 }
-
-func (a *Application) Handler() http.Handler { return a.server.Handler }
-
-func (a *Application) DB() *sql.DB { return a.db }

@@ -6,12 +6,10 @@ type BatchConfirmAction = "check" | "refresh";
 export function BatchActionBar({
   selectedCount,
   entityLabel,
-  deleteEntityLabel,
   onBatchAction,
 }: {
   selectedCount: number;
   entityLabel: string;
-  deleteEntityLabel?: string;
   onBatchAction: (action: "check" | "refresh" | "enable" | "disable" | "delete") => Promise<void> | void;
 }) {
   const [confirmAction, setConfirmAction] = useState<BatchConfirmAction | null>(null);
@@ -66,7 +64,7 @@ export function BatchActionBar({
       <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        title={`批量删除${deleteEntityLabel ?? entityLabel}`}
+        title={`批量删除${entityLabel}`}
         description={`确定删除选中的 ${selectedCount} 项吗？该操作由后台任务执行。`}
         confirmLabel="创建删除任务"
         danger

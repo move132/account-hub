@@ -58,11 +58,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := h.create(r.Context(), input)
 	if err != nil {
-		if IsUniqueError(err) {
-			httpserver.Error(w, r, http.StatusConflict, "DREAMINA_DUPLICATE", "Session ID 已存在", nil)
-		} else {
-			handleError(w, r, err, "创建即梦账号失败")
-		}
+		handleError(w, r, err, "创建即梦账号失败")
 		return
 	}
 	h.log(r, "dreamina_create", item.ID, "创建即梦账号")
