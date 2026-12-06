@@ -69,6 +69,7 @@ type ListFilter struct {
 	Page, PageSize int
 	Search         string
 	Status         string
+	CheckState     string
 	Sort           string
 	Order          string
 }

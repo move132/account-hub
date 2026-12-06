@@ -10,9 +10,10 @@ export function ProviderSummary({ provider, summary }: { provider: Provider; sum
   const Icon = provider === "tokens" ? KeyRound : UsersRound;
   const metrics = [
     { key: "total", label: "账号总数", to: `/${provider}` },
-    { key: "enabled", label: "启用", to: `/${provider}?status=enabled` },
-    { key: "disabled", label: "禁用", to: `/${provider}?status=disabled` },
+    { key: "valid", label: "有效", to: `/${provider}?check_state=valid` },
+    { key: "invalid", label: "无效", to: `/${provider}?check_state=invalid` },
   ] as const;
+  const pending = summary.total - summary.valid - summary.invalid;
 
   return (
     <Card className="overflow-hidden">
@@ -47,8 +48,8 @@ export function ProviderSummary({ provider, summary }: { provider: Provider; sum
             <strong
               className={cn(
                 "mt-0.5 block break-all text-[22px] font-semibold leading-7 tracking-tight tabular-nums",
-                metric.key === "enabled" && "text-app-success",
-                metric.key === "disabled" && "text-app-subtle",
+                metric.key === "valid" && "text-app-success",
+                metric.key === "invalid" && "text-app-danger",
               )}
             >
               {summary[metric.key].toLocaleString("zh-CN")}
@@ -56,6 +57,19 @@ export function ProviderSummary({ provider, summary }: { provider: Provider; sum
           </Link>
         ))}
       </div>
+      <p
+        className={cn(
+          "border-t border-app-border/60 px-3 py-1.5 text-[11px]",
+          pending > 0 ? "text-app-warning" : "text-app-subtle",
+        )}
+        title={pending > 0 ? "检查结果为未检查或异常的账号，不计入有效与无效" : undefined}
+      >
+        {summary.total === 0
+          ? "暂无账号"
+          : pending > 0
+            ? `未检查/异常 ${pending.toLocaleString("zh-CN")} 个`
+            : "全部账号已完成检查"}
+      </p>
     </Card>
   );
 }

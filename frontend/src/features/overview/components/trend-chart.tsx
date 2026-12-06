@@ -5,8 +5,8 @@ import { UPDATE_INTERVAL, chartDomain, continuousSegments, countTicks, nearestPo
 
 const series = [
   { key: "total", label: "账号总数", color: "--info", className: "bg-app-info", width: 3.5 },
-  { key: "enabled", label: "启用", color: "--success", className: "bg-app-success", width: 2 },
-  { key: "disabled", label: "禁用", color: "--muted-foreground", className: "bg-app-subtle", width: 1.8 },
+  { key: "valid", label: "有效", color: "--success", className: "bg-app-success", width: 2 },
+  { key: "invalid", label: "无效", color: "--danger", className: "bg-app-danger", width: 2 },
 ] as const;
 
 const margin = { left: 44, right: 18, top: 22, bottom: 34 };
@@ -99,7 +99,6 @@ export function TrendChart({ samples, provider }: { samples: Snapshot[]; provide
         ctx.lineWidth = item.width;
         ctx.lineJoin = "round";
         ctx.lineCap = "round";
-        ctx.setLineDash(item.key === "disabled" ? [4, 4] : []);
         for (const segment of segments) {
           ctx.beginPath();
           segment.forEach((point, index) =>
@@ -113,7 +112,6 @@ export function TrendChart({ samples, provider }: { samples: Snapshot[]; provide
           }
         }
       }
-      ctx.setLineDash([]);
       if (selected) {
         ctx.strokeStyle = color("--muted-foreground");
         ctx.globalAlpha = 0.5;
@@ -205,7 +203,7 @@ export function TrendChart({ samples, provider }: { samples: Snapshot[]; provide
       </div>
       <p id={descriptionId} className="sr-only">
         {latest
-          ? `最近记录：${formatShortDateTime(latest.at)}，总数 ${latest.total}，启用 ${latest.enabled}，禁用 ${latest.disabled}。`
+          ? `最近记录：${formatShortDateTime(latest.at)}，总数 ${latest.total}，有效 ${latest.valid}，无效 ${latest.invalid}。`
           : "暂无记录。"}
         可使用左右方向键查看记录，Home 和 End 跳到首尾记录。
       </p>

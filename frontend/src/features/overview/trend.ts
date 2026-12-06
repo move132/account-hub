@@ -2,7 +2,7 @@ export type Provider = "tokens" | "dreamina";
 export const UPDATE_INTERVAL = 30_000;
 export const MAX_SAMPLES = 240;
 
-export interface Counts { total: number; enabled: number; disabled: number }
+export interface Counts { total: number; enabled: number; disabled: number; valid: number; invalid: number }
 export interface Snapshot { at: number; tokens: Counts; dreamina: Counts }
 export interface ChartPoint extends Counts { at: number }
 export interface OverviewData {

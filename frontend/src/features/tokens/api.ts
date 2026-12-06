@@ -22,13 +22,14 @@ interface TokenPageData {
   total_pages: number;
 }
 
-export function fetchTokens(params: { page: number; pageSize: number; search: string; status: string }) {
+export function fetchTokens(params: { page: number; pageSize: number; search: string; status: string; checkState: string }) {
   const query = new URLSearchParams({
     page: String(params.page),
     page_size: String(params.pageSize),
     search: params.search,
   });
   if (params.status !== "all") query.set("status", params.status);
+  if (params.checkState !== "all") query.set("check_state", params.checkState);
   return api<TokenPageData>(`/api/v1/tokens?${query}`);
 }
 

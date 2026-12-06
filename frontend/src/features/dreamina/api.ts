@@ -14,9 +14,10 @@ interface DreaminaPageData {
 const accountPath = (id: string) => `/api/v1/dreamina/accounts/${encodeURIComponent(id)}`;
 const idempotent = () => ({ "Idempotency-Key": createRequestId() });
 
-export function fetchDreaminaAccounts(params: { page: number; pageSize: number; search: string; status: string }) {
+export function fetchDreaminaAccounts(params: { page: number; pageSize: number; search: string; status: string; checkState: string }) {
   const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize), search: params.search });
   if (params.status !== "all") query.set("status", params.status);
+  if (params.checkState !== "all") query.set("check_state", params.checkState);
   return api<DreaminaPageData>(`/api/v1/dreamina/accounts?${query}`);
 }
 

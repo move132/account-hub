@@ -173,6 +173,11 @@ func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Record, int
 		where = append(where, "status = ?")
 		args = append(args, filter.Status)
 	}
+	switch filter.CheckState {
+	case "unchecked", "valid", "invalid", "error":
+		where = append(where, "check_state = ?")
+		args = append(args, filter.CheckState)
+	}
 	clause := strings.Join(where, " AND ")
 	var total int
 	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM tokens WHERE "+clause, args...).Scan(&total); err != nil {

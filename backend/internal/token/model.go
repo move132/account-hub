@@ -79,12 +79,13 @@ type UpdateInput struct {
 }
 
 type ListFilter struct {
-	Page     int
-	PageSize int
-	Search   string
-	Status   string
-	Sort     string
-	Order    string
+	Page       int
+	PageSize   int
+	Search     string
+	Status     string
+	CheckState string
+	Sort       string
+	Order      string
 }
 
 type Attempt struct {

@@ -35,7 +35,7 @@ func NewHandler(service *Service, auditRepository *audit.Repository, jobs *job.M
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	filter := ListFilter{Page: intQuery(r, "page", 1), PageSize: intQuery(r, "page_size", 20), Search: strings.TrimSpace(r.URL.Query().Get("search")), Status: r.URL.Query().Get("status"), Sort: r.URL.Query().Get("sort"), Order: r.URL.Query().Get("order")}
+	filter := ListFilter{Page: intQuery(r, "page", 1), PageSize: intQuery(r, "page_size", 20), Search: strings.TrimSpace(r.URL.Query().Get("search")), Status: r.URL.Query().Get("status"), CheckState: r.URL.Query().Get("check_state"), Sort: r.URL.Query().Get("sort"), Order: r.URL.Query().Get("order")}
 	items, total, err := h.service.List(r.Context(), filter)
 	if err != nil {
 		httpserver.Error(w, r, http.StatusInternalServerError, "DREAMINA_LIST_FAILED", "查询即梦账号失败", nil)

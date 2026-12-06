@@ -85,6 +85,7 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
         p("page_size", "查询参数", "整数", false, "每页条数，范围 1–500，默认 20（超出范围回退为 20）。"),
         p("search", "查询参数", "字符串", false, "关键字模糊匹配 name、email 或 note。"),
         p("status", "查询参数", "字符串", false, "按状态筛选，可选 enabled 或 disabled。"),
+        p("check_state", "查询参数", "字符串", false, "按检查结果筛选，可选 unchecked、valid、invalid 或 error。"),
         p("sort", "查询参数", "字符串", false, "排序字段，可选 created_at（默认）、updated_at、name、email、status。"),
         p("order", "查询参数", "字符串", false, "排序方向，可选 desc（默认）或 asc。"),
       ],

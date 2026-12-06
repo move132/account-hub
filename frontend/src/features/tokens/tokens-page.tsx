@@ -44,8 +44,16 @@ const statusFilterOptions = [
   { value: "disabled", label: "已禁用" },
 ];
 
+const checkStateFilterOptions = [
+  { value: "all", label: "全部检查结果" },
+  { value: "valid", label: "有效" },
+  { value: "invalid", label: "无效" },
+  { value: "unchecked", label: "未检查" },
+  { value: "error", label: "异常" },
+];
+
 export function TokensPage() {
-  const { page, pageSize, search, debouncedSearch, status, updateParam } = useUrlListParams();
+  const { page, pageSize, search, debouncedSearch, status, checkState, updateParam } = useUrlListParams();
   const [items, setItems] = useState<TokenView[]>([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
@@ -63,7 +71,7 @@ export function TokensPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchTokens({ page, pageSize, search: debouncedSearch, status });
+      const data = await fetchTokens({ page, pageSize, search: debouncedSearch, status, checkState });
       setItems(data.items);
       setTotal(data.total);
       setTotalPages(data.total_pages);
@@ -73,7 +81,7 @@ export function TokensPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, debouncedSearch, status, notify]);
+  }, [page, pageSize, debouncedSearch, status, checkState, notify]);
 
   useEffect(() => { void load(); }, [load]);
   const clearImportJob = useCallback(() => setImportJob(null), []);
@@ -189,6 +197,7 @@ export function TokensPage() {
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             <Input aria-label="搜索 GPT账号" name="token-search" autoComplete="off" spellCheck={false} className="max-w-sm" placeholder="搜索名称、邮箱或标注…" value={search} onChange={(event) => updateParam("search", event.target.value)} />
             <Select ariaLabel="GPT账号状态筛选" value={status} onValueChange={(value) => updateParam("status", value)} options={statusFilterOptions} />
+            <Select ariaLabel="GPT账号检查结果筛选" value={checkState} onValueChange={(value) => updateParam("check_state", value)} options={checkStateFilterOptions} />
             <IconButton aria-label="刷新列表" title="刷新列表" disabled={loading} onClick={() => void load()}>
               <RefreshCw aria-hidden="true" className={loading ? "animate-spin" : undefined} />
             </IconButton>
