@@ -2,6 +2,8 @@ package token
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 
 	"account-hub/pkg/sqlite"
@@ -58,24 +60,34 @@ func (r *Repository) CompleteCheck(ctx context.Context, record Record, state, va
  updated_at = ?`, state, value, value, now, code, message, now)
 }
 
+func (r *Repository) RecordRefreshFailure(ctx context.Context, record Record, next int64, attempt Attempt) (Record, error) {
+	now := *attempt.CompletedAt
+	return r.completeOperation(ctx, record, attempt, `next_refresh_at = ?, last_error_code = NULLIF(?, ''),
+  last_error_message = NULLIF(?, ''), refresh_failures = refresh_failures + 1, updated_at = ?`,
+		next, attempt.ErrorCode, attempt.ErrorMessage, now)
+}
+
 func (r *Repository) CompleteRefresh(ctx context.Context, record Record, result RefreshResult, profile Profile, next int64, attempt Attempt) (Record, error) {
 	now := *attempt.CompletedAt
 	if attempt.Status == "failed" {
 		if result.AccessToken != "" {
-			state := "error"
 			if attempt.ErrorCode == upstream.InvalidCredentials {
-				state = "invalid"
+				if result.SessionToken != "" && result.SessionToken != record.SessionToken {
+					return r.completeOperation(ctx, record, attempt, `session_token = ?, next_refresh_at = ?,
+ last_error_code = NULLIF(?, ''), last_error_message = NULLIF(?, ''),
+ refresh_failures = refresh_failures + 1, credential_version = credential_version + 1, updated_at = ?`,
+						result.SessionToken, next, attempt.ErrorCode, attempt.ErrorMessage, now)
+				}
+				return r.RecordRefreshFailure(ctx, record, next, attempt)
 			}
 			return r.completeOperation(ctx, record, attempt, `access_token = ?,
  session_token = CASE WHEN ? <> '' THEN ? ELSE session_token END,
- access_expires_at = NULLIF(?, ''), check_state = ?, next_refresh_at = ?,
+ access_expires_at = NULLIF(?, ''), check_state = 'error', last_checked_at = ?, next_refresh_at = ?,
  last_error_code = NULLIF(?, ''), last_error_message = NULLIF(?, ''),
  refresh_failures = refresh_failures + 1, credential_version = credential_version + 1, updated_at = ?`,
-				result.AccessToken, result.SessionToken, result.SessionToken, result.Expires, state, next, attempt.ErrorCode, attempt.ErrorMessage, now)
+				result.AccessToken, result.SessionToken, result.SessionToken, result.Expires, now, next, attempt.ErrorCode, attempt.ErrorMessage, now)
 		}
-		return r.completeOperation(ctx, record, attempt, `next_refresh_at = ?, last_error_code = NULLIF(?, ''),
-  last_error_message = NULLIF(?, ''), refresh_failures = refresh_failures + 1, updated_at = ?`,
-			next, attempt.ErrorCode, attempt.ErrorMessage, now)
+		return r.RecordRefreshFailure(ctx, record, next, attempt)
 	}
 	return r.completeOperation(ctx, record, attempt, `access_token = ?, session_token = ?,
  access_expires_at = NULLIF(?, ''), email = CASE WHEN ? <> '' THEN ? ELSE email END,
@@ -125,12 +137,32 @@ func refreshTrigger(ctx context.Context) string {
 	return "手动"
 }
 
-func (r *Repository) operationCompleted(ctx context.Context, id, operation string) (bool, error) {
+func (r *Repository) recordedOperation(ctx context.Context, id, operation string) (Attempt, bool, error) {
 	key := operationKey(ctx)
 	if key == "" {
-		return false, nil
+		return Attempt{}, false, nil
 	}
-	var count int
-	err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM token_refresh_attempts WHERE operation_key = ? AND token_id = ? AND operation = ? AND status = 'succeeded'", key, id, operation).Scan(&count)
-	return count > 0, err
+	var item Attempt
+	var completed sql.NullInt64
+	err := r.db.QueryRowContext(ctx, `SELECT id, COALESCE(token_id, ''), target_label, operation, status,
+ COALESCE(error_code, ''), COALESCE(error_message, ''), started_at, completed_at
+ FROM token_refresh_attempts WHERE operation_key = ? AND token_id = ? AND operation = ? LIMIT 1`, key, id, operation).
+		Scan(&item.ID, &item.TokenID, &item.TargetLabel, &item.Operation, &item.Status,
+			&item.ErrorCode, &item.ErrorMessage, &item.StartedAt, &completed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Attempt{}, false, nil
+	}
+	if err != nil {
+		return Attempt{}, false, err
+	}
+	if completed.Valid {
+		item.CompletedAt = &completed.Int64
+	}
+	item.OperationKey = key
+	return item, true, nil
+}
+
+func (r *Repository) operationCompleted(ctx context.Context, id, operation string) (bool, error) {
+	item, found, err := r.recordedOperation(ctx, id, operation)
+	return found && item.Status == "succeeded", err
 }

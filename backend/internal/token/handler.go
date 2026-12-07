@@ -161,6 +161,10 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	item, err := h.service.Refresh(r.Context(), id)
 	if err != nil {
+		var refreshErr *refreshError
+		if errors.As(err, &refreshErr) && refreshErr.credentialsPersisted {
+			h.log(r, "token_refresh", id, "刷新 GPT账号（已保存新凭据，但资料校验失败）")
+		}
 		handleUpstreamError(w, r, err, "刷新失败")
 		return
 	}
@@ -351,7 +355,7 @@ func handleUpstreamError(w http.ResponseWriter, r *http.Request, err error, mess
 	if errors.As(err, &refreshErr) {
 		details["stage"] = refreshErr.stage
 		details["remote_completed"] = refreshErr.stage == refreshStageProfile
-		details["credentials_persisted"] = refreshErr.stage == refreshStageProfile
+		details["credentials_persisted"] = refreshErr.credentialsPersisted
 	}
 	httpserver.Error(w, r, status, code, message+": "+err.Error(), details)
 }

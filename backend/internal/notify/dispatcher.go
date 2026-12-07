@@ -26,12 +26,16 @@ type OperationFailure struct {
 	CompletedAt  time.Time
 }
 
-const defaultNotificationQueueSize = 128
+const (
+	defaultNotificationQueueSize = 128
+	defaultNotificationWorkers   = 4
+)
 
 type Dispatcher struct {
 	client     *WeComClient
 	loadConfig ConfigLoader
 	timeout    time.Duration
+	workers    int
 	logger     *slog.Logger
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -51,7 +55,7 @@ func NewDispatcher(client *WeComClient, loadConfig ConfigLoader, timeout time.Du
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Dispatcher{
-		client: client, loadConfig: loadConfig, timeout: timeout,
+		client: client, loadConfig: loadConfig, timeout: timeout, workers: defaultNotificationWorkers,
 		logger: logger, ctx: ctx, cancel: cancel,
 		queue: make(chan OperationFailure, defaultNotificationQueueSize),
 	}
@@ -68,7 +72,13 @@ func (d *Dispatcher) DispatchFailure(failure OperationFailure) {
 	}
 	if !d.started {
 		d.started = true
-		d.sends.Go(d.run)
+		workers := d.workers
+		if workers < 1 {
+			workers = 1
+		}
+		for range workers {
+			d.sends.Go(d.run)
+		}
 	}
 	select {
 	case d.queue <- failure:

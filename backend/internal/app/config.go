@@ -1,6 +1,10 @@
 package app
 
-import "time"
+import (
+	"os"
+	"strings"
+	"time"
+)
 
 const (
 	ListenAddress            = "0.0.0.0:8500"
@@ -24,6 +28,7 @@ type Config struct {
 	UpstreamRetryCount       int
 	RefreshWorkerConcurrency int
 	JobScanInterval          time.Duration
+	TrustedProxies           []string
 }
 
 func LoadConfig() Config {
@@ -37,5 +42,20 @@ func LoadConfig() Config {
 		UpstreamRetryCount:       UpstreamRetryCount,
 		RefreshWorkerConcurrency: RefreshWorkerConcurrency,
 		JobScanInterval:          JobScanInterval,
+		TrustedProxies:           parseCSVEnv("TRUSTED_PROXIES"),
 	}
+}
+
+func parseCSVEnv(name string) []string {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return nil
+	}
+	var values []string
+	for _, part := range strings.Split(raw, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			values = append(values, trimmed)
+		}
+	}
+	return values
 }

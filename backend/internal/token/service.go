@@ -44,8 +44,9 @@ const (
 )
 
 type refreshError struct {
-	stage string
-	cause error
+	stage                string
+	credentialsPersisted bool
+	cause                error
 }
 
 func (e *refreshError) Error() string {
@@ -277,10 +278,13 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	if completed, err := s.repository.operationCompleted(ctx, id, "refresh"); err != nil {
+	if prev, found, err := s.repository.recordedOperation(ctx, id, "refresh"); err != nil {
 		return View{}, err
-	} else if completed {
-		return ToView(record), nil
+	} else if found {
+		if prev.Status == "succeeded" {
+			return ToView(record), nil
+		}
+		return ToView(record), recordedOperationError(prev)
 	}
 	if record.SessionToken == "" {
 		return View{}, apperror.New(apperror.Validation, "该记录没有 session_token")
@@ -303,21 +307,66 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	if profile.Email != "" {
 		attempt.TargetLabel = profile.Email
 	}
+	credentialsWillPersist := result.AccessToken != "" &&
+		(operationErr == nil ||
+			upstream.Code(operationErr) != upstream.InvalidCredentials ||
+			(result.SessionToken != "" && result.SessionToken != record.SessionToken))
 	s.finishAttempt(&attempt, operationErr)
+	if operationErr != nil && credentialsWillPersist {
+		attempt.OperationKey = operationKey(ctx)
+	}
 	writeCtx, cancel := completionContext(ctx)
 	defer cancel()
-	next := refreshpolicy.NextDeadline(ctx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), s.refreshInterval(writeCtx), operationErr)
+	interval := s.refreshInterval(writeCtx)
+	next := refreshpolicy.NextDeadline(ctx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), interval, operationErr)
 	updated, err := s.repository.CompleteRefresh(writeCtx, record, result, profile, next, attempt)
 	if err != nil {
+		if IsUniqueError(err) {
+			return s.recordRefreshDuplicate(writeCtx, ctx, record, attempt, interval, err)
+		}
 		s.logger.Error("令牌刷新结果未能写入", "token_id", id, "trigger", refreshTrigger(ctx), "error", err, "upstream_succeeded", operationErr == nil)
 		return View{}, err
 	}
 	if operationErr != nil {
+		var rErr *refreshError
+		if errors.As(operationErr, &rErr) {
+			rErr.credentialsPersisted = credentialsWillPersist
+		}
 		s.notifyFailure(updated, attempt, operationErr)
 		return ToView(updated), operationErr
 	}
 	s.logger.Info("令牌刷新成功", "token_id", id, "trigger", refreshTrigger(ctx), "next_refresh_at", next)
 	return ToView(updated), nil
+}
+
+func (s *Service) recordRefreshDuplicate(writeCtx, callCtx context.Context, record Record, attempt Attempt, interval time.Duration, cause error) (View, error) {
+	dupErr := apperror.Wrap(apperror.Conflict, "刷新得到的 Access Token 或 Session Token 已被其他账号使用", cause)
+	completed := s.now().UTC().UnixMilli()
+	attempt.CompletedAt = &completed
+	attempt.Status = "failed"
+	attempt.ErrorCode = "TOKEN_DUPLICATE"
+	attempt.ErrorMessage = dupErr.Error()
+	attempt.OperationKey = operationKey(callCtx)
+	backoff := refreshpolicy.NextDeadline(writeCtx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), interval, dupErr)
+	updated, fallbackErr := s.repository.RecordRefreshFailure(writeCtx, record, backoff, attempt)
+	if fallbackErr != nil {
+		s.logger.Error("令牌刷新唯一键冲突退避写入失败", "token_id", record.ID, "trigger", refreshTrigger(callCtx), "error", fallbackErr, "cause", cause)
+		return View{}, dupErr
+	}
+	s.notifyFailure(updated, attempt, dupErr)
+	return ToView(updated), dupErr
+}
+
+func recordedOperationError(prev Attempt) error {
+	code := prev.ErrorCode
+	if code == "" {
+		code = upstream.Unknown
+	}
+	message := prev.ErrorMessage
+	if message == "" {
+		message = code
+	}
+	return &upstream.Error{Code: code, Message: message}
 }
 
 func (s *Service) newAttempt(ctx context.Context, record Record, operation string) (Attempt, error) {
@@ -396,6 +445,9 @@ func ErrorCode(err error) string {
 	}
 	if errors.Is(err, ErrEmailConflict) {
 		return "TOKEN_EMAIL_CONFLICT"
+	}
+	if IsUniqueError(err) {
+		return "TOKEN_DUPLICATE"
 	}
 	if IsNotFound(err) {
 		return "TOKEN_NOT_FOUND"

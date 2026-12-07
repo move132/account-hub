@@ -226,10 +226,13 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	if completed, err := s.repository.operationCompleted(ctx, id, "refresh"); err != nil {
+	if prev, found, err := s.repository.recordedOperation(ctx, id, "refresh"); err != nil {
 		return View{}, err
-	} else if completed {
-		return ToView(record), nil
+	} else if found {
+		if prev.Status == "succeeded" {
+			return ToView(record), nil
+		}
+		return ToView(record), recordedOperationError(prev)
 	}
 	attempt, err := s.newAttempt(ctx, record, "refresh")
 	if err != nil {
@@ -239,14 +242,48 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	s.finishAttempt(&attempt, operationErr)
 	writeCtx, cancel := completionContext(ctx)
 	defer cancel()
-	next := refreshpolicy.NextDeadline(ctx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), s.refreshInterval(writeCtx), operationErr)
+	interval := s.refreshInterval(writeCtx)
+	next := refreshpolicy.NextDeadline(ctx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), interval, operationErr)
 	updated, err := s.repository.CompleteRefresh(writeCtx, record, login, next, attempt)
 	if err != nil {
+		if IsUniqueError(err) {
+			return s.recordRefreshDuplicate(writeCtx, ctx, record, attempt, interval, err)
+		}
 		s.logger.Error("dreamina refresh outcome could not be committed", "account_id", id, "error", err, "upstream_succeeded", operationErr == nil)
 		return View{}, err
 	}
 	s.notifyFailure(updated, attempt, operationErr)
 	return ToView(updated), operationErr
+}
+
+func (s *Service) recordRefreshDuplicate(writeCtx, callCtx context.Context, record Record, attempt Attempt, interval time.Duration, cause error) (View, error) {
+	dupErr := apperror.Wrap(apperror.Conflict, "刷新得到的 Session ID 已被其他账号使用", cause)
+	completed := s.now().UTC().UnixMilli()
+	attempt.CompletedAt = &completed
+	attempt.Status = "failed"
+	attempt.ErrorCode = "DREAMINA_DUPLICATE"
+	attempt.ErrorMessage = dupErr.Error()
+	attempt.OperationKey = operationKey(callCtx)
+	backoff := refreshpolicy.NextDeadline(writeCtx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), interval, dupErr)
+	updated, fallbackErr := s.repository.RecordRefreshFailure(writeCtx, record, backoff, attempt)
+	if fallbackErr != nil {
+		s.logger.Error("dreamina refresh unique conflict backoff failed", "account_id", record.ID, "error", fallbackErr, "cause", cause)
+		return View{}, dupErr
+	}
+	s.notifyFailure(updated, attempt, dupErr)
+	return ToView(updated), dupErr
+}
+
+func recordedOperationError(prev Attempt) error {
+	code := prev.ErrorCode
+	if code == "" {
+		code = upstream.Unknown
+	}
+	message := prev.ErrorMessage
+	if message == "" {
+		message = code
+	}
+	return &upstream.Error{Code: code, Message: message}
 }
 
 func (s *Service) Credit(ctx context.Context, id string) (CreditResult, error) {
@@ -358,6 +395,9 @@ func IsNotFound(err error) bool { return errors.Is(err, ErrNotFound) || errors.I
 func ErrorCode(err error) string {
 	if errors.Is(err, ErrCredentialConflict) {
 		return "CREDENTIAL_CONFLICT"
+	}
+	if IsUniqueError(err) {
+		return "DREAMINA_DUPLICATE"
 	}
 	if IsNotFound(err) {
 		return "DREAMINA_NOT_FOUND"

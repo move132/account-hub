@@ -10,6 +10,7 @@ import (
 
 type Submitter interface {
 	Submit(context.Context, job.Submission) (job.Job, bool, error)
+	ActiveAutoItems(context.Context, string, string) (int, error)
 }
 type DueSource interface {
 	DueIDs(context.Context, int) ([]string, error)
@@ -64,6 +65,14 @@ func (s *Scheduler) scan(ctx context.Context) {
 		}
 		if batchSize <= 0 {
 			batchSize = 100
+		}
+		active, err := s.manager.ActiveAutoItems(ctx, schedule.TargetKind, "refresh")
+		if err != nil {
+			s.logger.Error("check active auto refresh items", "target_kind", schedule.TargetKind, "error", err)
+			continue
+		}
+		if active > 0 {
+			continue
 		}
 		ids, err := schedule.Source.DueIDs(ctx, batchSize)
 		if err != nil {

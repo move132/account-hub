@@ -2,6 +2,8 @@ package dreamina
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"time"
 
 	"account-hub/pkg/sqlite"
@@ -57,12 +59,17 @@ func (r *Repository) CompleteCheck(ctx context.Context, record Record, state, va
  updated_at = ?`, state, value, value, now, code, message, now)
 }
 
+func (r *Repository) RecordRefreshFailure(ctx context.Context, record Record, next int64, attempt Attempt) (Record, error) {
+	now := *attempt.CompletedAt
+	return r.completeOperation(ctx, record, attempt, `next_refresh_at = ?, last_error_code = NULLIF(?, ''),
+  last_error_message = NULLIF(?, ''), refresh_failures = refresh_failures + 1, updated_at = ?`,
+		next, attempt.ErrorCode, attempt.ErrorMessage, now)
+}
+
 func (r *Repository) CompleteRefresh(ctx context.Context, record Record, login LoginResult, next int64, attempt Attempt) (Record, error) {
 	now := *attempt.CompletedAt
 	if attempt.Status == "failed" {
-		return r.completeOperation(ctx, record, attempt, `next_refresh_at = ?, last_error_code = NULLIF(?, ''),
-  last_error_message = NULLIF(?, ''), refresh_failures = refresh_failures + 1, updated_at = ?`,
-			next, attempt.ErrorCode, attempt.ErrorMessage, now)
+		return r.RecordRefreshFailure(ctx, record, next, attempt)
 	}
 	return r.completeOperation(ctx, record, attempt, `session_id = ?, session_expires_at = NULLIF(?, ''),
  check_state = 'valid', last_refreshed_at = ?, last_checked_at = ?, next_refresh_at = ?,
@@ -97,12 +104,32 @@ func operationKey(ctx context.Context) string {
 	return key
 }
 
-func (r *Repository) operationCompleted(ctx context.Context, id, operation string) (bool, error) {
+func (r *Repository) recordedOperation(ctx context.Context, id, operation string) (Attempt, bool, error) {
 	key := operationKey(ctx)
 	if key == "" {
-		return false, nil
+		return Attempt{}, false, nil
 	}
-	var count int
-	err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM dreamina_refresh_attempts WHERE operation_key = ? AND account_id = ? AND operation = ? AND status = 'succeeded'", key, id, operation).Scan(&count)
-	return count > 0, err
+	var item Attempt
+	var completed sql.NullInt64
+	err := r.db.QueryRowContext(ctx, `SELECT id, COALESCE(account_id, ''), target_label, operation, status,
+ COALESCE(error_code, ''), COALESCE(error_message, ''), started_at, completed_at
+ FROM dreamina_refresh_attempts WHERE operation_key = ? AND account_id = ? AND operation = ? LIMIT 1`, key, id, operation).
+		Scan(&item.ID, &item.AccountID, &item.TargetLabel, &item.Operation, &item.Status,
+			&item.ErrorCode, &item.ErrorMessage, &item.StartedAt, &completed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Attempt{}, false, nil
+	}
+	if err != nil {
+		return Attempt{}, false, err
+	}
+	if completed.Valid {
+		item.CompletedAt = &completed.Int64
+	}
+	item.OperationKey = key
+	return item, true, nil
+}
+
+func (r *Repository) operationCompleted(ctx context.Context, id, operation string) (bool, error) {
+	item, found, err := r.recordedOperation(ctx, id, operation)
+	return found && item.Status == "succeeded", err
 }

@@ -77,7 +77,11 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 		logger.Info("generated initial admin password", "username", config.AdminUsername, "password", initialAdminPassword)
 	}
 	authService := auth.NewService(authRepository, config.AdminSessionTTL)
-	authHandler := auth.NewHandler(authService, auditRepository)
+	authHandler, err := auth.NewHandler(authService, auditRepository).WithTrustedProxies(config.TrustedProxies)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
 	apiKeyMiddleware := apikey.NewMiddleware(apiKeyService)
 
 	upstreamClient := upstream.NewClient(settingRepository, config.UpstreamRequestTimeout, config.UpstreamRetryCount).WithLogger(logger.With("component", "upstream"))

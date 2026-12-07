@@ -173,18 +173,36 @@ func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route
 		return Job{}, false, err
 	}
 	created := 0
+	preemptedJobs := make(map[string]struct{})
 	for _, target := range targets {
-		var active int
 		if target.ID != "" {
-			err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM job_items i JOIN jobs j ON j.id = i.job_id
+			if actorID == "" {
+				var active int
+				err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM job_items i JOIN jobs j ON j.id = i.job_id
                 WHERE i.target_id = ? AND j.target_kind = ? AND j.action = ?
                 AND i.state IN ('queued', 'running') AND j.state IN ('queued', 'running')`, target.ID, targetKind, action).Scan(&active)
-			if err != nil {
-				return Job{}, false, err
+				if err != nil {
+					return Job{}, false, err
+				}
+				if active > 0 {
+					continue
+				}
+			} else {
+				var blocking int
+				err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM job_items i JOIN jobs j ON j.id = i.job_id
+                WHERE i.target_id = ? AND j.target_kind = ? AND j.action = ?
+                AND j.state IN ('queued', 'running')
+                AND (i.state = 'running' OR (i.state = 'queued' AND j.created_by IS NOT NULL))`, target.ID, targetKind, action).Scan(&blocking)
+				if err != nil {
+					return Job{}, false, err
+				}
+				if blocking > 0 {
+					continue
+				}
+				if err := preemptAutoQueuedTx(ctx, tx, target.ID, targetKind, action, now, preemptedJobs); err != nil {
+					return Job{}, false, err
+				}
 			}
-		}
-		if active > 0 {
-			continue
 		}
 		itemID, err := security.RandomID("item")
 		if err != nil {
@@ -206,6 +224,11 @@ func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route
 	}
 	if created == 0 {
 		return Job{}, false, apperror.New(apperror.Conflict, "所选目标已有相同的执行中任务")
+	}
+	for autoJobID := range preemptedJobs {
+		if err := reconcileJob(ctx, tx, autoJobID, now); err != nil {
+			return Job{}, false, err
+		}
 	}
 	if created != len(targets) {
 		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET total = ?, pending = ? WHERE id = ?", created, created, jobID); err != nil {
@@ -472,6 +495,45 @@ func (m *Manager) DeleteMany(ctx context.Context, ids []string) (int, error) {
 		return 0, err
 	}
 	return len(unique), nil
+}
+
+func (m *Manager) ActiveAutoItems(ctx context.Context, targetKind, action string) (int, error) {
+	var count int
+	err := m.db.QueryRowContext(ctx, `SELECT COUNT(1) FROM job_items i JOIN jobs j ON j.id = i.job_id
+        WHERE j.target_kind = ? AND j.action = ? AND j.created_by IS NULL
+        AND i.state IN ('queued', 'running') AND j.state IN ('queued', 'running')`, targetKind, action).Scan(&count)
+	return count, err
+}
+
+func preemptAutoQueuedTx(ctx context.Context, tx *sql.Tx, targetID, targetKind, action string, now int64, affected map[string]struct{}) error {
+	rows, err := tx.QueryContext(ctx, `SELECT i.id, i.job_id FROM job_items i JOIN jobs j ON j.id = i.job_id
+        WHERE i.target_id = ? AND j.target_kind = ? AND j.action = ?
+        AND j.created_by IS NULL AND i.state = 'queued' AND j.state IN ('queued', 'running')`, targetID, targetKind, action)
+	if err != nil {
+		return err
+	}
+	type queuedRef struct{ itemID, jobID string }
+	var refs []queuedRef
+	for rows.Next() {
+		var ref queuedRef
+		if err := rows.Scan(&ref.itemID, &ref.jobID); err != nil {
+			rows.Close()
+			return err
+		}
+		refs = append(refs, ref)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, ref := range refs {
+		if _, err := tx.ExecContext(ctx, `UPDATE job_items SET state = 'cancelled', completed_at = ? WHERE id = ? AND state = 'queued'`, now, ref.itemID); err != nil {
+			return err
+		}
+		affected[ref.jobID] = struct{}{}
+	}
+	return nil
 }
 
 func (m *Manager) executor(kind, action string) (registeredExecutor, bool) {
