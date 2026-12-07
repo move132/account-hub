@@ -23,9 +23,14 @@ func setupFailureNotifications(
 		if err != nil {
 			return notify.WeComConfig{}, err
 		}
+		endpoint := snapshot.WeCom.URL
+		if snapshot.WeCom.Mode == notify.WeComModeWebhook {
+			endpoint = snapshot.WeCom.WebhookURL
+		}
 		return notify.WeComConfig{
 			Enabled: snapshot.WeCom.Enabled,
-			URL:     snapshot.WeCom.URL,
+			Mode:    snapshot.WeCom.Mode,
+			URL:     endpoint,
 			ChatID:  snapshot.WeCom.ChatID,
 		}, nil
 	}

@@ -12,6 +12,7 @@ var (
 	headerPattern     = regexp.MustCompile(`(?i)((?:set-cookie|cookie|authorization)\s*[:=]\s*)[^\r\n]+`)
 	assignmentPattern = regexp.MustCompile(`(?i)(["']?(?:password|passwd|access[_-]?token|refresh[_-]?token|session[_-]?(?:token|id)|account[_-]?(?:session|csrf)|csrf[_-]?token|api[_-]?key|secret|authorization|(?:set[_-]?)?cookie|token)["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'[^']*'|[^\s,;&}\]]+)`)
 	tokenPattern      = regexp.MustCompile(`\b(?:ahk_[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{16,}|hub_[A-Za-z0-9]{10}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b`)
+	webhookKeyPattern = regexp.MustCompile(`(?i)([?&]key=)[^&\s"']+`)
 	userinfoPattern   = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@]+@`)
 )
 
@@ -39,6 +40,7 @@ func redactText(value string) string {
 	value = headerPattern.ReplaceAllString(value, "$1[REDACTED]")
 	value = assignmentPattern.ReplaceAllString(value, "$1[REDACTED]")
 	value = tokenPattern.ReplaceAllString(value, "[REDACTED]")
+	value = webhookKeyPattern.ReplaceAllString(value, "$1[REDACTED]")
 	value = userinfoPattern.ReplaceAllString(value, "$1[REDACTED]@")
 	return strings.Map(func(r rune) rune {
 		if r < 0x20 && r != '\n' && r != '\r' && r != '\t' {
