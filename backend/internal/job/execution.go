@@ -16,7 +16,8 @@ import (
 // The SQLite runner has one owner per database. Multi-process workers are not
 // supported: startup recovery requires that the previous process has stopped.
 type Execution struct {
-	ItemID string
+	ItemID    string
+	Scheduled bool
 }
 type executionContextKey struct{}
 
@@ -134,11 +135,23 @@ func (m *Manager) runLane(ctx context.Context, interval time.Duration, lane stri
 		if ctx.Err() != nil {
 			return nil
 		}
-		worked, err := m.processOne(ctx, lane)
+		worked, wait, err := m.processOne(ctx, lane)
 		if err != nil {
 			return err
 		}
 		if worked {
+			continue
+		}
+		if wait > 0 && wait < interval {
+			timer := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			case <-wake:
+				timer.Stop()
+			}
 			continue
 		}
 		select {
@@ -150,21 +163,21 @@ func (m *Manager) runLane(ctx context.Context, interval time.Duration, lane stri
 	}
 }
 
-func (m *Manager) processOne(ctx context.Context, lane string) (bool, error) {
-	item, kind, action, found, err := m.claim(ctx, lane)
+func (m *Manager) processOne(ctx context.Context, lane string) (bool, time.Duration, error) {
+	item, kind, action, found, wait, err := m.claim(ctx, lane)
 	if err != nil {
 		if ctx.Err() != nil {
-			return false, nil
+			return false, 0, nil
 		}
-		return false, fmt.Errorf("claim job item: %w", err)
+		return false, 0, fmt.Errorf("claim job item: %w", err)
 	}
 	if !found {
-		return false, nil
+		return false, wait, nil
 	}
 	registered, found := m.executor(kind, action)
 	started := time.Now()
 	m.logger.Info("job item started", "job_id", item.JobID, "item_id", item.ID, "target_kind", kind, "action", action, "attempt", item.Attempts)
-	executionCtx := context.WithValue(ctx, executionContextKey{}, Execution{ItemID: item.ID})
+	executionCtx := context.WithValue(ctx, executionContextKey{}, Execution{ItemID: item.ID, Scheduled: item.scheduled})
 	var executeErr error
 	if !found {
 		executeErr = errors.New("job executor unavailable")
@@ -176,7 +189,7 @@ func (m *Manager) processOne(ctx context.Context, lane string) (bool, error) {
 	defer cancel()
 	interrupted := ctx.Err() != nil && errors.Is(executeErr, context.Canceled)
 	if err := m.finishWithRetry(cleanupCtx, item, executeErr, interrupted); err != nil {
-		return true, fmt.Errorf("persist result for item %s: %w", item.ID, err)
+		return true, 0, fmt.Errorf("persist result for item %s: %w", item.ID, err)
 	}
 	if executeErr != nil {
 		m.logger.Warn("job item finished with error", "job_id", item.JobID, "item_id", item.ID, "error", executeErr, "interrupted", interrupted, "elapsed_ms", time.Since(started).Milliseconds())
@@ -184,7 +197,7 @@ func (m *Manager) processOne(ctx context.Context, lane string) (bool, error) {
 		m.logger.Info("job item succeeded", "job_id", item.JobID, "item_id", item.ID, "elapsed_ms", time.Since(started).Milliseconds())
 	}
 	m.signal(kind)
-	return true, nil
+	return true, 0, nil
 }
 func executeSafely(ctx context.Context, executor Executor, id string, payload json.RawMessage) (err error) {
 	defer func() {
@@ -212,7 +225,7 @@ func (m *Manager) finishWithRetry(ctx context.Context, item Item, executeErr err
 	}
 }
 
-func (m *Manager) claim(ctx context.Context, lane string) (Item, string, string, bool, error) {
+func (m *Manager) claim(ctx context.Context, lane string) (Item, string, string, bool, time.Duration, error) {
 	// Delay policies may read settings through the same one-connection DB, so
 	// evaluate them before acquiring the claim transaction.
 	m.mu.RLock()
@@ -229,57 +242,68 @@ func (m *Manager) claim(ctx context.Context, lane string) (Item, string, string,
 	}
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Item{}, "", "", false, err
+		return Item{}, "", "", false, 0, err
 	}
 	defer tx.Rollback()
 	now := time.Now().UTC().UnixMilli()
 	var item Item
 	var target sql.NullString
 	var kind, action string
-	err = tx.QueryRowContext(ctx, `SELECT i.id,i.job_id,i.target_id,i.target_label,i.payload_json,i.state,i.attempts,j.target_kind,j.action
+	var scheduled bool
+	err = tx.QueryRowContext(ctx, `SELECT i.id,i.job_id,i.target_id,i.target_label,i.payload_json,i.state,i.attempts,j.target_kind,j.action,j.created_by IS NULL
         FROM job_items i JOIN jobs j ON j.id=i.job_id
         LEFT JOIN job_action_limits l ON l.target_kind=j.target_kind AND l.action=j.action
         WHERE i.state='queued' AND i.available_at<=? AND j.state IN ('queued','running')
         AND j.cancel_requested=0 AND j.target_kind=? AND COALESCE(l.available_at,0)<=? AND COALESCE(l.in_flight,0)=0
         ORDER BY CASE WHEN j.created_by IS NULL THEN 1 ELSE 0 END,j.last_dispatched_at,j.created_at,i.rowid LIMIT 1`, now, lane, now).
-		Scan(&item.ID, &item.JobID, &target, &item.TargetLabel, &item.PayloadJSON, &item.State, &item.Attempts, &kind, &action)
+		Scan(&item.ID, &item.JobID, &target, &item.TargetLabel, &item.PayloadJSON, &item.State, &item.Attempts, &kind, &action, &scheduled)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Item{}, "", "", false, nil
+		var nextAt sql.NullInt64
+		_ = tx.QueryRowContext(ctx, `SELECT MIN(MAX(i.available_at, COALESCE(l.available_at, 0)))
+            FROM job_items i JOIN jobs j ON j.id=i.job_id
+            LEFT JOIN job_action_limits l ON l.target_kind=j.target_kind AND l.action=j.action
+            WHERE i.state='queued' AND j.state IN ('queued','running')
+            AND j.cancel_requested=0 AND j.target_kind=? AND COALESCE(l.in_flight,0)=0`, lane).Scan(&nextAt)
+		if nextAt.Valid && nextAt.Int64 > now {
+			return Item{}, "", "", false, time.Duration(nextAt.Int64-now) * time.Millisecond, nil
+		}
+		return Item{}, "", "", false, 0, nil
 	}
 	if err != nil {
-		return Item{}, "", "", false, err
+		return Item{}, "", "", false, 0, err
 	}
 	item.TargetID = target.String
 	item.Attempts++
 	item.cooldown = delays[action]
 	item.targetKind = kind
 	item.action = action
+	item.scheduled = scheduled
 	changed, err := tx.ExecContext(ctx, `UPDATE job_items SET state='running',attempts=attempts+1,started_at=?,completed_at=NULL
         WHERE id=? AND state='queued'`, now, item.ID)
 	if err != nil {
-		return Item{}, "", "", false, err
+		return Item{}, "", "", false, 0, err
 	}
 	count, err := changed.RowsAffected()
 	if err != nil {
-		return Item{}, "", "", false, err
+		return Item{}, "", "", false, 0, err
 	}
 	if count != 1 {
-		return Item{}, "", "", false, nil
+		return Item{}, "", "", false, 0, nil
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET state='running',started_at=COALESCE(started_at,?),completed_at=NULL,
         pending=pending-1,running=running+1,last_dispatched_at=? WHERE id=?`, now, time.Now().UnixNano(), item.JobID); err != nil {
-		return Item{}, "", "", false, err
+		return Item{}, "", "", false, 0, err
 	}
 	if item.cooldown > 0 {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO job_action_limits(target_kind,action,available_at,in_flight) VALUES(?,?,?,1)
             ON CONFLICT(target_kind,action) DO UPDATE SET available_at=excluded.available_at,in_flight=1`, kind, action, now); err != nil {
-			return Item{}, "", "", false, err
+			return Item{}, "", "", false, 0, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return Item{}, "", "", false, err
+		return Item{}, "", "", false, 0, err
 	}
-	return item, kind, action, true, nil
+	return item, kind, action, true, 0, nil
 }
 
 func (m *Manager) finishItem(ctx context.Context, item Item, executeErr error, interrupted bool) error {

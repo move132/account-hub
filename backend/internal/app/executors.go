@@ -38,7 +38,11 @@ func registerExecutors(manager *job.Manager, settingRepository *settings.Reposit
 		return err
 	}, nil)
 	register("token", "refresh", func(ctx context.Context, id string, _ json.RawMessage) error {
-		_, err := tokens.Refresh(token.WithAutoRefresh(token.WithOperationKey(ctx, jobOperationKey(ctx))), id)
+		refreshCtx := token.WithOperationKey(ctx, jobOperationKey(ctx))
+		if execution, ok := job.ExecutionFromContext(ctx); ok && execution.Scheduled {
+			refreshCtx = token.WithAutoRefresh(refreshCtx)
+		}
+		_, err := tokens.Refresh(refreshCtx, id)
 		return err
 	}, func(ctx context.Context) time.Duration {
 		policy, err := settingRepository.Snapshot(ctx)

@@ -300,28 +300,41 @@ func (r *Repository) Update(ctx context.Context, id string, input UpdateInput) (
 	if len(sets) == 0 {
 		return r.Get(ctx, id)
 	}
-	credentialsChanged := false
-	if input.AccessToken != nil || input.SessionToken != nil {
-		current, err := r.Get(ctx, id)
-		if err != nil {
-			return Record{}, err
-		}
-		credentialsChanged = (input.AccessToken != nil && *input.AccessToken != current.AccessToken) || (input.SessionToken != nil && *input.SessionToken != current.SessionToken)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Record{}, err
 	}
+	defer tx.Rollback()
+	current, err := scanRecord(tx.QueryRowContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE id = ?", id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Record{}, ErrNotFound
+		}
+		return Record{}, err
+	}
+	credentialsChanged := (input.AccessToken != nil && *input.AccessToken != current.AccessToken) ||
+		(input.SessionToken != nil && *input.SessionToken != current.SessionToken)
 	if credentialsChanged {
 		sets = append(sets, "credential_version = credential_version + 1", "refresh_failures = 0", "check_state = 'unchecked'", "last_checked_at = NULL", "last_error_code = NULL", "last_error_message = NULL")
 	}
 	sets = append(sets, "updated_at = ?")
-	args = append(args, time.Now().UTC().UnixMilli(), id)
-	result, err := r.db.ExecContext(ctx, "UPDATE tokens SET "+strings.Join(sets, ", ")+" WHERE id = ?", args...)
+	args = append(args, time.Now().UTC().UnixMilli(), id, current.CredentialVersion)
+	result, err := tx.ExecContext(ctx, "UPDATE tokens SET "+strings.Join(sets, ", ")+" WHERE id = ? AND credential_version = ?", args...)
 	if err != nil {
 		return Record{}, err
 	}
 	changed, _ := result.RowsAffected()
 	if changed == 0 {
-		return Record{}, ErrNotFound
+		return Record{}, ErrCredentialConflict
 	}
-	return r.Get(ctx, id)
+	updated, err := scanRecord(tx.QueryRowContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE id = ?", id))
+	if err != nil {
+		return Record{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Record{}, err
+	}
+	return updated, nil
 }
 
 func (r *Repository) Delete(ctx context.Context, id string) error {
@@ -382,7 +395,13 @@ func (r *Repository) Attempts(ctx context.Context, tokenID string, page, pageSiz
 
 func (r *Repository) DueIDs(ctx context.Context, now int64, limit int) ([]string, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id FROM tokens WHERE status = 'enabled' AND session_token <> ''
-        AND COALESCE(next_refresh_at, 0) <= ? ORDER BY COALESCE(next_refresh_at, 0), created_at LIMIT ?`, now, limit)
+        AND COALESCE(next_refresh_at, 0) <= ?
+        AND NOT EXISTS (
+            SELECT 1 FROM job_items i JOIN jobs j ON j.id = i.job_id
+            WHERE i.target_id = tokens.id AND j.target_kind = 'token' AND j.action = 'refresh'
+            AND i.state IN ('queued', 'running') AND j.state IN ('queued', 'running')
+        )
+        ORDER BY COALESCE(next_refresh_at, 0), created_at LIMIT ?`, now, limit)
 	if err != nil {
 		return nil, err
 	}

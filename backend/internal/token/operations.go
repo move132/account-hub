@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"account-hub/pkg/sqlite"
+	"account-hub/pkg/upstream"
 )
 
 // completeOperation commits the account outcome and its history together. Network
@@ -60,6 +61,18 @@ func (r *Repository) CompleteCheck(ctx context.Context, record Record, state, va
 func (r *Repository) CompleteRefresh(ctx context.Context, record Record, result RefreshResult, profile Profile, next int64, attempt Attempt) (Record, error) {
 	now := *attempt.CompletedAt
 	if attempt.Status == "failed" {
+		if result.AccessToken != "" {
+			state := "error"
+			if attempt.ErrorCode == upstream.InvalidCredentials {
+				state = "invalid"
+			}
+			return r.completeOperation(ctx, record, attempt, `access_token = ?,
+ session_token = CASE WHEN ? <> '' THEN ? ELSE session_token END,
+ access_expires_at = NULLIF(?, ''), check_state = ?, next_refresh_at = ?,
+ last_error_code = NULLIF(?, ''), last_error_message = NULLIF(?, ''),
+ refresh_failures = refresh_failures + 1, credential_version = credential_version + 1, updated_at = ?`,
+				result.AccessToken, result.SessionToken, result.SessionToken, result.Expires, state, next, attempt.ErrorCode, attempt.ErrorMessage, now)
+		}
 		return r.completeOperation(ctx, record, attempt, `next_refresh_at = ?, last_error_code = NULLIF(?, ''),
   last_error_message = NULLIF(?, ''), refresh_failures = refresh_failures + 1, updated_at = ?`,
 			next, attempt.ErrorCode, attempt.ErrorMessage, now)

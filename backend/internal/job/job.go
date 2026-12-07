@@ -59,6 +59,7 @@ type Item struct {
 	cooldown     time.Duration
 	targetKind   string
 	action       string
+	scheduled    bool
 }
 
 // Submission is the application-facing command shared by HTTP and scheduling.

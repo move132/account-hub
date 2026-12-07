@@ -54,7 +54,7 @@ func (h *Handler) Require(next http.Handler) http.Handler {
 		session, err := h.service.Authenticate(r.Context(), cookie.Value)
 		if err != nil {
 			if apperror.KindOf(err) == apperror.Unauthenticated {
-				clearCookies(w)
+				clearCookies(w, r.TLS != nil)
 				httpserver.Error(w, r, http.StatusUnauthorized, "SESSION_INVALID", "登录已失效", nil)
 			} else {
 				httpserver.ReportError(w, r, err, "AUTH_UNAVAILABLE", "暂时无法验证登录状态")
@@ -87,8 +87,10 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	if !httpserver.DecodeJSON(w, r, &body) {
 		return
 	}
-	key := remoteHost(r.RemoteAddr) + "|" + body.Username
-	if h.rateLimited(key) {
+	host := remoteHost(r.RemoteAddr)
+	accountKey := "acct|" + host + "|" + body.Username
+	ipKey := "ip|" + host
+	if h.rateLimited(accountKey, 5) || h.rateLimited(ipKey, 20) {
 		_ = h.audit.Log(r.Context(), audit.Entry{Action: "login_rate_limited", TargetKind: "auth", Summary: "登录触发限流", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
 		httpserver.Error(w, r, http.StatusTooManyRequests, "LOGIN_RATE_LIMITED", "登录尝试过于频繁，请稍后重试", nil)
 		return
@@ -96,7 +98,8 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	sessionToken, csrfToken, session, err := h.service.Login(r.Context(), body.Username, body.Password)
 	if err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			h.recordFailure(key)
+			h.recordFailure(accountKey)
+			h.recordFailure(ipKey)
 		}
 		_ = h.audit.Log(r.Context(), audit.Entry{Action: "login_failed", TargetKind: "auth", Summary: "管理员登录失败", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
 		if errors.Is(err, ErrInvalidCredentials) {
@@ -106,8 +109,8 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		httpserver.ReportError(w, r, err, "LOGIN_FAILED", "登录失败")
 		return
 	}
-	h.clearFailures(key)
-	setCookies(w, sessionToken, csrfToken, time.UnixMilli(session.ExpiresAt))
+	h.clearFailures(accountKey)
+	setCookies(w, sessionToken, csrfToken, time.UnixMilli(session.ExpiresAt), r.TLS != nil)
 	_ = h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "login", TargetKind: "auth", Summary: "管理员登录", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
 	httpserver.Write(w, http.StatusOK, map[string]any{
 		"username": session.Username, "expires_at": session.ExpiresAt,
@@ -124,12 +127,11 @@ func remoteHost(address string) string {
 
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	session, _ := SessionFromContext(r.Context())
-	err := h.service.Logout(r.Context(), session.IDHash)
-	clearCookies(w)
-	if err != nil {
+	if err := h.service.Logout(r.Context(), session.IDHash); err != nil {
 		httpserver.ReportError(w, r, err, "LOGOUT_FAILED", "服务端会话撤销失败，请重试")
 		return
 	}
+	clearCookies(w, r.TLS != nil)
 	_ = h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "logout", TargetKind: "auth", Summary: "管理员退出", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
 	httpserver.Write(w, http.StatusOK, nil, "退出成功")
 }
@@ -171,34 +173,55 @@ func valueOrEmpty(cookie *http.Cookie) string {
 	return cookie.Value
 }
 
-func setCookies(w http.ResponseWriter, sessionToken, csrfToken string, expires time.Time) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: sessionToken, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: expires})
-	http.SetCookie(w, &http.Cookie{Name: csrfCookie, Value: csrfToken, Path: "/", HttpOnly: false, SameSite: http.SameSiteLaxMode, Expires: expires})
+func setCookies(w http.ResponseWriter, sessionToken, csrfToken string, expires time.Time, secure bool) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: sessionToken, Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, Expires: expires})
+	http.SetCookie(w, &http.Cookie{Name: csrfCookie, Value: csrfToken, Path: "/", HttpOnly: false, Secure: secure, SameSite: http.SameSiteLaxMode, Expires: expires})
 }
 
-func clearCookies(w http.ResponseWriter) {
+func clearCookies(w http.ResponseWriter, secure bool) {
 	expired := time.Unix(0, 0)
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: expired, MaxAge: -1})
-	http.SetCookie(w, &http.Cookie{Name: csrfCookie, Value: "", Path: "/", HttpOnly: false, SameSite: http.SameSiteLaxMode, Expires: expired, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, Expires: expired, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: csrfCookie, Value: "", Path: "/", HttpOnly: false, Secure: secure, SameSite: http.SameSiteLaxMode, Expires: expired, MaxAge: -1})
 }
 
-func (h *Handler) rateLimited(key string) bool {
+const (
+	loginWindow       = 15 * time.Minute
+	maxAttemptBuckets = 2048
+)
+
+func (h *Handler) rateLimited(key string, limit int) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	bucket := h.attempts[key]
-	if time.Since(bucket.WindowStart) > 15*time.Minute {
+	bucket, ok := h.attempts[key]
+	if !ok {
+		return false
+	}
+	if time.Since(bucket.WindowStart) > loginWindow {
 		delete(h.attempts, key)
 		return false
 	}
-	return bucket.Count >= 5
+	return bucket.Count >= limit
 }
 
 func (h *Handler) recordFailure(key string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	now := time.Now()
+	if len(h.attempts) >= 256 {
+		for k, b := range h.attempts {
+			if now.Sub(b.WindowStart) > loginWindow {
+				delete(h.attempts, k)
+			}
+		}
+		if len(h.attempts) >= maxAttemptBuckets {
+			if _, exists := h.attempts[key]; !exists {
+				return
+			}
+		}
+	}
 	bucket := h.attempts[key]
-	if bucket.WindowStart.IsZero() || time.Since(bucket.WindowStart) > 15*time.Minute {
-		bucket = attemptBucket{WindowStart: time.Now()}
+	if bucket.WindowStart.IsZero() || now.Sub(bucket.WindowStart) > loginWindow {
+		bucket = attemptBucket{WindowStart: now}
 	}
 	bucket.Count++
 	h.attempts[key] = bucket

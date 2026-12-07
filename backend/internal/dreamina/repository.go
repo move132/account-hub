@@ -251,28 +251,42 @@ func (r *Repository) Update(ctx context.Context, id string, input UpdateInput) (
 	if len(sets) == 0 {
 		return r.Get(ctx, id)
 	}
-	credentialsChanged := false
-	if input.Email != nil || input.Password != nil || input.SessionID != nil {
-		current, err := r.Get(ctx, id)
-		if err != nil {
-			return Record{}, err
-		}
-		credentialsChanged = (input.Email != nil && *input.Email != current.Email) || (input.Password != nil && *input.Password != current.Password) || (input.SessionID != nil && *input.SessionID != current.SessionID)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Record{}, err
 	}
+	defer tx.Rollback()
+	current, err := scanRecord(tx.QueryRowContext(ctx, "SELECT "+accountColumns+" FROM dreamina_accounts WHERE id = ?", id))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Record{}, ErrNotFound
+		}
+		return Record{}, err
+	}
+	credentialsChanged := (input.Email != nil && *input.Email != current.Email) ||
+		(input.Password != nil && *input.Password != current.Password) ||
+		(input.SessionID != nil && *input.SessionID != current.SessionID)
 	if credentialsChanged {
 		sets = append(sets, "credential_version = credential_version + 1", "refresh_failures = 0", "check_state = 'unchecked'", "last_checked_at = NULL", "last_error_code = NULL", "last_error_message = NULL")
 	}
 	sets = append(sets, "updated_at = ?")
-	args = append(args, time.Now().UTC().UnixMilli(), id)
-	result, err := r.db.ExecContext(ctx, "UPDATE dreamina_accounts SET "+strings.Join(sets, ", ")+" WHERE id = ?", args...)
+	args = append(args, time.Now().UTC().UnixMilli(), id, current.CredentialVersion)
+	result, err := tx.ExecContext(ctx, "UPDATE dreamina_accounts SET "+strings.Join(sets, ", ")+" WHERE id = ? AND credential_version = ?", args...)
 	if err != nil {
 		return Record{}, err
 	}
 	changed, _ := result.RowsAffected()
 	if changed == 0 {
-		return Record{}, ErrNotFound
+		return Record{}, ErrCredentialConflict
 	}
-	return r.Get(ctx, id)
+	updated, err := scanRecord(tx.QueryRowContext(ctx, "SELECT "+accountColumns+" FROM dreamina_accounts WHERE id = ?", id))
+	if err != nil {
+		return Record{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Record{}, err
+	}
+	return updated, nil
 }
 
 func (r *Repository) Delete(ctx context.Context, id string) error {
@@ -333,7 +347,13 @@ func (r *Repository) Attempts(ctx context.Context, accountID string, page, pageS
 
 func (r *Repository) DueIDs(ctx context.Context, now int64, limit int) ([]string, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id FROM dreamina_accounts WHERE status = 'enabled'
-        AND COALESCE(next_refresh_at, 0) <= ? ORDER BY COALESCE(next_refresh_at, 0), created_at LIMIT ?`, now, limit)
+        AND COALESCE(next_refresh_at, 0) <= ?
+        AND NOT EXISTS (
+            SELECT 1 FROM job_items i JOIN jobs j ON j.id = i.job_id
+            WHERE i.target_id = dreamina_accounts.id AND j.target_kind = 'dreamina' AND j.action = 'refresh'
+            AND i.state IN ('queued', 'running') AND j.state IN ('queued', 'running')
+        )
+        ORDER BY COALESCE(next_refresh_at, 0), created_at LIMIT ?`, now, limit)
 	if err != nil {
 		return nil, err
 	}

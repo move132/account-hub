@@ -26,6 +26,8 @@ type OperationFailure struct {
 	CompletedAt  time.Time
 }
 
+const defaultNotificationQueueSize = 128
+
 type Dispatcher struct {
 	client     *WeComClient
 	loadConfig ConfigLoader
@@ -34,7 +36,9 @@ type Dispatcher struct {
 	ctx        context.Context
 	cancel     context.CancelFunc
 	mu         sync.Mutex
+	started    bool
 	closed     bool
+	queue      chan OperationFailure
 	sends      sync.WaitGroup
 }
 
@@ -49,6 +53,7 @@ func NewDispatcher(client *WeComClient, loadConfig ConfigLoader, timeout time.Du
 	return &Dispatcher{
 		client: client, loadConfig: loadConfig, timeout: timeout,
 		logger: logger, ctx: ctx, cancel: cancel,
+		queue: make(chan OperationFailure, defaultNotificationQueueSize),
 	}
 }
 
@@ -61,7 +66,24 @@ func (d *Dispatcher) DispatchFailure(failure OperationFailure) {
 	if d.closed {
 		return
 	}
-	d.sends.Go(func() { d.sendFailure(failure) })
+	if !d.started {
+		d.started = true
+		d.sends.Go(d.run)
+	}
+	select {
+	case d.queue <- failure:
+	default:
+		d.logger.Warn("企业微信通知队列已满，已丢弃告警", "target_kind", failure.TargetKind, "operation", failure.Operation, "target_id", failure.TargetID)
+	}
+}
+
+func (d *Dispatcher) run() {
+	for failure := range d.queue {
+		if d.ctx.Err() != nil {
+			return
+		}
+		d.sendFailure(failure)
+	}
 }
 
 func (d *Dispatcher) Cancel() {
@@ -75,7 +97,10 @@ func (d *Dispatcher) Drain() {
 		return
 	}
 	d.mu.Lock()
-	d.closed = true
+	if !d.closed {
+		d.closed = true
+		close(d.queue)
+	}
 	d.mu.Unlock()
 	d.sends.Wait()
 	d.cancel()

@@ -18,6 +18,7 @@ import (
 	"account-hub/internal/job"
 	"account-hub/pkg/apperror"
 	"account-hub/pkg/httpserver"
+	"account-hub/pkg/principal"
 	"account-hub/pkg/upstream"
 )
 
@@ -350,7 +351,7 @@ func handleUpstreamError(w http.ResponseWriter, r *http.Request, err error, mess
 	if errors.As(err, &refreshErr) {
 		details["stage"] = refreshErr.stage
 		details["remote_completed"] = refreshErr.stage == refreshStageProfile
-		details["credentials_persisted"] = false
+		details["credentials_persisted"] = refreshErr.stage == refreshStageProfile
 	}
 	httpserver.Error(w, r, status, code, message+": "+err.Error(), details)
 }
@@ -368,6 +369,11 @@ func (h *Handler) log(r *http.Request, action, targetID, summary string) {
 		return
 	}
 	session, _ := auth.SessionFromContext(r.Context())
+	if session.AdminID == "" {
+		if caller, ok := principal.FromContext(r.Context()); ok && caller.Kind == principal.APIKey && caller.ID != "" {
+			summary = fmt.Sprintf("%s（API Key: %s）", summary, caller.ID)
+		}
+	}
 	if err := h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: action, TargetKind: "token", TargetID: targetID, Summary: summary, RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr}); err != nil {
 		httpserver.Logger(r.Context()).Error("record account audit", "action", action, "target_id", targetID, "error", err)
 	}

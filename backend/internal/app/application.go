@@ -242,7 +242,7 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 
 	application.server = &http.Server{
 		Addr: config.ListenAddress, Handler: httpserver.Middleware(logger, mux),
-		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 35 * time.Second, WriteTimeout: 40 * time.Second, IdleTimeout: 60 * time.Second,
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 35 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	return application, nil
 }
