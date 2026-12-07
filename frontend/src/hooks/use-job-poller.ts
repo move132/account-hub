@@ -4,7 +4,7 @@ import { useToast } from "@/providers/toast-provider";
 
 export interface ImportJobTracker {
   id: string;
-  skipped: number;
+  skipped?: number;
 }
 
 interface JobProgressResponse {
@@ -46,14 +46,14 @@ export function useImportJobPoller({
         onClear();
         notify(
           completedTitle,
-          `成功 ${current.succeeded} 条，失败 ${current.failed} 条，跳过 ${job.skipped} 条`,
+          `成功 ${current.succeeded} 条，失败 ${current.failed} 条` + (job.skipped === undefined ? "" : `，跳过 ${job.skipped} 条`),
           current.failed > 0 ? "danger" : "success",
         );
         await onComplete();
       } catch (error) {
         if (controller.signal.aborted) return;
         onClear();
-        notify("暂时无法获取导入结果", `可在批量任务中查看。${errorMessage(error)}`, "danger");
+        notify("暂时无法获取任务结果", `可在批量任务中查看。${errorMessage(error)}`, "danger");
       }
     };
 

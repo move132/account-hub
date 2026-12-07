@@ -68,6 +68,7 @@ export function DreaminaPage() {
   const [assetsAccount, setAssetsAccount] = useState<DreaminaView | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importJob, setImportJob] = useState<ImportJobTracker | null>(null);
+  const [batchJob, setBatchJob] = useState<ImportJobTracker | null>(null);
   const [exporting, setExporting] = useState(false);
   const { notify } = useToast();
 
@@ -90,6 +91,14 @@ export function DreaminaPage() {
 
   const clearImportJob = useCallback(() => setImportJob(null), []);
   useImportJobPoller({ job: importJob, completedTitle: "Session 导入完成", onClear: clearImportJob, onComplete: load });
+  const clearBatchJob = useCallback(() => setBatchJob(null), []);
+  useImportJobPoller({ job: batchJob, completedTitle: "批量任务完成", onClear: clearBatchJob, onComplete: load });
+
+  // 删除等操作后当前页可能越界，回退到最后一页
+  useEffect(() => {
+    const lastPage = Math.max(totalPages, 1);
+    if (!loading && page > lastPage) updateParam("page", String(lastPage));
+  }, [loading, page, totalPages, updateParam]);
 
   const openCreate = () => { setEditing(null); setFormOpen(true); };
   const openEdit = useCallback(async (item: DreaminaView) => {
@@ -129,6 +138,7 @@ export function DreaminaPage() {
       const data = await createDreaminaBatchJob(actionName, [...selected]);
       notify("批量任务已创建", data.job.id, "info");
       setSelected(new Set());
+      setBatchJob({ id: data.job.id });
     } catch (error) {
       notify("创建任务失败", errorMessage(error), "danger");
     }
