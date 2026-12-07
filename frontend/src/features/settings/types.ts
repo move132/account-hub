@@ -1,5 +1,5 @@
 export type SettingValue = boolean | number | string;
-export type SettingGroupKey = "token" | "dreamina" | "network";
+export type SettingGroupKey = "token" | "dreamina" | "network" | "notification";
 
 export interface Setting {
   key: string;

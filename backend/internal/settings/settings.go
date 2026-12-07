@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"account-hub/internal/audit"
+	"account-hub/internal/notify"
 	"account-hub/pkg/apperror"
 	"account-hub/pkg/netconfig"
 	"account-hub/pkg/sqlite"
@@ -47,6 +49,9 @@ var definitions = []Definition{
 	{Key: "dreamina_refresh_account_interval_minutes", Group: "dreamina", Label: "即梦账号刷新间隔（分钟）", Kind: Integer, DefaultValue: 2, Min: 1, Max: 60},
 	{Key: "proxy_enabled", Group: "network", Label: "启用代理", Kind: Boolean, DefaultValue: false},
 	{Key: "proxy_url", Group: "network", Label: "代理地址", Kind: String, DefaultValue: ""},
+	{Key: "wecom_notify_enabled", Group: "notification", Label: "启用企业微信通知", Kind: Boolean, DefaultValue: false},
+	{Key: "wecom_notify_url", Group: "notification", Label: "企业微信接口地址", Kind: String, DefaultValue: ""},
+	{Key: "wecom_notify_chat_id", Group: "notification", Label: "会话 ID", Kind: String, DefaultValue: ""},
 }
 
 type Item struct {
@@ -61,10 +66,17 @@ type RefreshPolicy struct {
 	AccountInterval time.Duration
 }
 
+type WeComNotification struct {
+	Enabled bool
+	URL     string
+	ChatID  string
+}
+
 type Snapshot struct {
 	Token    RefreshPolicy
 	Dreamina RefreshPolicy
 	Proxy    netconfig.Proxy
+	WeCom    WeComNotification
 }
 
 type Change struct {
@@ -183,6 +195,11 @@ func snapshotFromValues(values map[string]any) Snapshot {
 		Dreamina: RefreshPolicy{Enabled: values["dreamina_auto_refresh_enabled"].(bool), Interval: time.Duration(values["dreamina_refresh_interval_days"].(int)) * 24 * time.Hour,
 			BatchSize: values["dreamina_refresh_batch_size"].(int), AccountInterval: time.Duration(values["dreamina_refresh_account_interval_minutes"].(int)) * time.Minute},
 		Proxy: netconfig.Proxy{Enabled: values["proxy_enabled"].(bool), URL: values["proxy_url"].(string)},
+		WeCom: WeComNotification{
+			Enabled: values["wecom_notify_enabled"].(bool),
+			URL:     values["wecom_notify_url"].(string),
+			ChatID:  values["wecom_notify_chat_id"].(string),
+		},
 	}
 }
 
@@ -236,6 +253,14 @@ func (r *Repository) update(ctx context.Context, updates map[string]any, effects
 	if enabled, _ := current["proxy_enabled"].(bool); enabled {
 		proxyURL, _ := current["proxy_url"].(string)
 		if err := validateProxyURL(proxyURL); err != nil {
+			return nil, apperror.Wrap(apperror.Validation, err.Error(), err)
+		}
+	}
+	weComChanged := change.Keys["wecom_notify_enabled"] || change.Keys["wecom_notify_url"] || change.Keys["wecom_notify_chat_id"]
+	if enabled, _ := current["wecom_notify_enabled"].(bool); enabled && weComChanged {
+		notifyURL, _ := current["wecom_notify_url"].(string)
+		chatID, _ := current["wecom_notify_chat_id"].(string)
+		if err := ValidateWeComConfig(notifyURL, chatID); err != nil {
 			return nil, apperror.Wrap(apperror.Validation, err.Error(), err)
 		}
 	}
@@ -311,6 +336,14 @@ func normalize(definition Definition, value any) (any, error) {
 		if definition.Key == "proxy_url" && text == "••••••••" {
 			return nil, errors.New("代理遮罩值不能作为新地址保存")
 		}
+		if definition.Key == "wecom_notify_url" || definition.Key == "wecom_notify_chat_id" {
+			text = strings.TrimSpace(text)
+		}
+		if definition.Key == "wecom_notify_url" && text != "" {
+			if _, err := notify.ParseWeComEndpoint(text); err != nil {
+				return nil, err
+			}
+		}
 		return text, nil
 	default:
 		return nil, errors.New("不支持的设置类型")
@@ -328,6 +361,16 @@ func validateProxyURL(raw string) error {
 	default:
 		return errors.New("代理地址只支持 http、https 或 socks5")
 	}
+}
+
+func ValidateWeComConfig(rawURL, chatID string) error {
+	if _, err := notify.ParseWeComEndpoint(rawURL); err != nil {
+		return err
+	}
+	if strings.TrimSpace(chatID) == "" {
+		return errors.New("启用企业微信通知时必须提供会话 ID (chat_id)")
+	}
+	return nil
 }
 
 func encode(kind Kind, value any) (string, error) {

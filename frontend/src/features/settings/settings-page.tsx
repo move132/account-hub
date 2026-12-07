@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Card, LoadingPanel, PageHeader } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { useToast } from "@/providers/toast-provider";
-import { fetchSettings, updateSettings } from "./api";
+import { fetchSettings, testWeComNotification, updateSettings } from "./api";
 import { ApiKeySettings } from "./components/api-key-settings";
 import { HistoryCleanupCard } from "./components/history-cleanup-card";
 import { SettingGroupCard } from "./components/setting-group-card";
 import type { ApiKeyView, Setting, SettingGroupKey, SettingValue } from "./types";
 
-const GROUPS: SettingGroupKey[] = ["token", "dreamina", "network"];
+const GROUPS: SettingGroupKey[] = ["token", "dreamina", "network", "notification"];
 
 const toValues = (settings: Setting[]) => Object.fromEntries(settings.map((item) => [item.key, item.value]));
 
@@ -20,6 +20,7 @@ export function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [testingWeCom, setTestingWeCom] = useState(false);
   const { notify } = useToast();
 
   const applySettings = (settings: Setting[]) => {
@@ -57,7 +58,7 @@ export function SettingsPage() {
   }, [dirtyCount]);
 
   const grouped = useMemo(() => {
-    const result: Record<SettingGroupKey, Setting[]> = { token: [], dreamina: [], network: [] };
+    const result: Record<SettingGroupKey, Setting[]> = { token: [], dreamina: [], network: [], notification: [] };
     for (const item of items) result[item.group]?.push(item);
     return result;
   }, [items]);
@@ -82,12 +83,30 @@ export function SettingsPage() {
     }
   };
 
+  const sendWeComTest = async () => {
+    const url = String(values.wecom_notify_url ?? "").trim();
+    const chatId = String(values.wecom_notify_chat_id ?? "").trim();
+    if (!url || !chatId) {
+      notify("请先填写配置", "请输入企业微信接口地址和会话 ID 后再测试", "danger");
+      return;
+    }
+    setTestingWeCom(true);
+    try {
+      await testWeComNotification({ url, chat_id: chatId });
+      notify("测试通知已发送", "请前往企业微信查看测试消息");
+    } catch (error) {
+      notify("测试发送失败", errorMessage(error), "danger");
+    } finally {
+      setTestingWeCom(false);
+    }
+  };
+
   if (loading) return <LoadingPanel />;
 
   if (loadError) {
     return (
       <>
-        <PageHeader title="系统设置" description="管理 API Key、账号刷新、网络代理与历史日志" />
+        <PageHeader title="系统设置" description="管理 API Key、账号刷新、网络代理、企业微信通知与历史日志" />
         <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
           <p role="alert" className="text-sm text-app-danger">
             设置加载失败：{loadError}
@@ -102,7 +121,7 @@ export function SettingsPage() {
     <>
       <PageHeader
         title="系统设置"
-        description="管理 API Key、账号刷新、网络代理与历史日志"
+        description="管理 API Key、账号刷新、网络代理、企业微信通知与历史日志"
         actions={
           <Button variant="primary" disabled={!dirty.size || saving} onClick={() => void save()}>
             {saving ? "保存中…" : `保存设置${dirty.size ? ` (${dirty.size})` : ""}`}
@@ -114,7 +133,31 @@ export function SettingsPage() {
           <ApiKeySettings keys={apiKeys} onKeysChange={setApiKeys} />
         </div>
         {GROUPS.map((group) => (
-          <SettingGroupCard key={group} group={group} items={grouped[group]} values={values} onChange={change} />
+          <SettingGroupCard
+            key={group}
+            group={group}
+            items={grouped[group]}
+            values={values}
+            onChange={change}
+            footer={
+              group === "notification" ? (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <p className="text-xs text-app-subtle">使用当前输入框中的地址和会话 ID 发送测试消息</p>
+                  <Button
+                    size="sm"
+                    disabled={
+                      testingWeCom ||
+                      !String(values.wecom_notify_url ?? "").trim() ||
+                      !String(values.wecom_notify_chat_id ?? "").trim()
+                    }
+                    onClick={() => void sendWeComTest()}
+                  >
+                    {testingWeCom ? "发送中…" : "发送测试通知"}
+                  </Button>
+                </div>
+              ) : undefined
+            }
+          />
         ))}
         <HistoryCleanupCard />
       </div>

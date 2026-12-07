@@ -113,8 +113,8 @@ func (a *Application) Run(listener net.Listener) error {
 	}
 }
 
-// Shutdown stops task intake and active work, drains HTTP requests, and closes
-// storage only after workers have finished their bounded result commits.
+// Shutdown stops task intake, drains HTTP requests and pending notifications,
+// and closes storage after workers finish their bounded result commits.
 func (a *Application) Shutdown(ctx context.Context) error {
 	a.shutdownOnce.Do(func() {
 		a.lifecycleMu.Lock()
@@ -124,19 +124,22 @@ func (a *Application) Shutdown(ctx context.Context) error {
 		}
 		a.lifecycleMu.Unlock()
 		a.runtimeLogs.Close()
+		stopDeadline := context.AfterFunc(ctx, a.notifications.Cancel)
 		go func() {
 			serverErr := a.server.Shutdown(ctx)
 			if serverErr != nil {
 				serverErr = errors.Join(serverErr, a.server.Close())
 			}
 			a.workers.Wait()
+			a.notifications.Drain()
+			stopDeadline()
 			for _, client := range a.upstreams {
 				client.CloseIdleConnections()
 			}
 			a.lifecycleMu.Lock()
 			workerErr := a.backgroundErr
 			a.lifecycleMu.Unlock()
-			a.shutdownErr = errors.Join(serverErr, workerErr, a.db.Close())
+			a.shutdownErr = errors.Join(serverErr, workerErr, a.db.Close(), ctx.Err())
 			close(a.shutdownDone)
 		}()
 	})

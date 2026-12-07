@@ -21,12 +21,22 @@ type SettingsReader interface {
 	Snapshot(context.Context) (settings.Snapshot, error)
 }
 
+type OperationFailure struct {
+	Operation    string
+	TargetID     string
+	TargetLabel  string
+	ErrorCode    string
+	ErrorMessage string
+	CompletedAt  time.Time
+}
+
 type Service struct {
 	repository *Repository
 	client     UpstreamClient
 	settings   SettingsReader
 	now        func() time.Time
 	logger     *slog.Logger
+	onFailure  func(OperationFailure)
 }
 
 func NewService(repository *Repository, client UpstreamClient, settingsRepository SettingsReader) *Service {
@@ -37,6 +47,11 @@ func (s *Service) WithLogger(logger *slog.Logger) *Service {
 	if logger != nil {
 		s.logger = logger
 	}
+	return s
+}
+
+func (s *Service) WithFailureHook(fn func(OperationFailure)) *Service {
+	s.onFailure = fn
 	return s
 }
 
@@ -202,6 +217,7 @@ func (s *Service) Check(ctx context.Context, id string) (View, CreditResult, err
 	if err != nil {
 		return View{}, CreditResult{}, err
 	}
+	s.notifyFailure(updated, attempt, operationErr)
 	return ToView(updated), credit, operationErr
 }
 
@@ -229,6 +245,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 		s.logger.Error("dreamina refresh outcome could not be committed", "account_id", id, "error", err, "upstream_succeeded", operationErr == nil)
 		return View{}, err
 	}
+	s.notifyFailure(updated, attempt, operationErr)
 	return ToView(updated), operationErr
 }
 
@@ -262,6 +279,24 @@ func (s *Service) finishAttempt(attempt *Attempt, operationErr error) {
 		attempt.OperationKey = ""
 		attempt.Status, attempt.ErrorCode, attempt.ErrorMessage = "failed", upstream.Code(operationErr), operationErr.Error()
 	}
+}
+
+func (s *Service) notifyFailure(record Record, attempt Attempt, operationErr error) {
+	if s.onFailure == nil || operationErr == nil || errors.Is(operationErr, context.Canceled) {
+		return
+	}
+	completedAt := s.now().UTC()
+	if attempt.CompletedAt != nil {
+		completedAt = time.UnixMilli(*attempt.CompletedAt).UTC()
+	}
+	s.onFailure(OperationFailure{
+		Operation:    attempt.Operation,
+		TargetID:     record.ID,
+		TargetLabel:  attempt.TargetLabel,
+		ErrorCode:    attempt.ErrorCode,
+		ErrorMessage: attempt.ErrorMessage,
+		CompletedAt:  completedAt,
+	})
 }
 
 func (s *Service) Assets(ctx context.Context, id string, offset, count int) (AssetPage, error) {

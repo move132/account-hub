@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Card, CardHeader, Field, Input, Switch } from "@/components/ui";
 import type { Setting, SettingGroupKey, SettingValue } from "../types";
 
@@ -5,6 +6,18 @@ const groupMeta: Record<SettingGroupKey, { title: string; description: string }>
   token: { title: "GPT账号自动刷新", description: "控制 Session Token 刷新节奏" },
   dreamina: { title: "即梦自动刷新", description: "控制账号重新登录和 Session 更新节奏" },
   network: { title: "网络代理", description: "OpenAI 与即梦共同使用的出站代理" },
+  notification: { title: "企业微信通知", description: "账号检查或刷新失败时立即发送企业微信 Markdown 通知" },
+};
+
+const textFieldMeta: Record<string, { placeholder: string; hint?: string }> = {
+  proxy_url: { placeholder: "http://127.0.0.1:7890", hint: "支持 HTTP、HTTPS 和 SOCKS5" },
+  wecom_notify_url: {
+    placeholder: "https://qyapi.weixin.qq.com/mcp/v2/bot/msg?apikey=...",
+    hint: "填写包含 apikey 参数的企业微信 MCP 通知地址",
+  },
+  wecom_notify_chat_id: {
+    placeholder: "输入企业微信会话 / 群聊 chat_id",
+  },
 };
 
 const controlMeta: Record<string, { label: string; unit: string }> = {
@@ -21,13 +34,16 @@ export function SettingGroupCard({
   items,
   values,
   onChange,
+  footer,
 }: {
   group: SettingGroupKey;
   items: Setting[];
   values: Record<string, SettingValue>;
   onChange: (key: string, value: SettingValue) => void;
+  footer?: ReactNode;
 }) {
   const meta = groupMeta[group];
+  const singleColumn = group === "network" || group === "notification";
   return (
     <Card className="min-w-0">
       <CardHeader
@@ -52,7 +68,7 @@ export function SettingGroupCard({
           </div>
         }
       />
-      <div className={group === "network" ? "grid gap-3 p-3 sm:p-4" : "grid grid-cols-3 gap-2 p-3 sm:gap-3 sm:p-4"}>
+      <div className={singleColumn ? "grid gap-3 p-3 sm:p-4" : "grid grid-cols-3 gap-2 p-3 sm:gap-3 sm:p-4"}>
         {items
           .filter((item) => item.type !== "boolean")
           .map((item) => (
@@ -63,6 +79,7 @@ export function SettingGroupCard({
               onChange={(value) => onChange(item.key, value)}
             />
           ))}
+        {footer}
       </div>
     </Card>
   );
@@ -78,9 +95,9 @@ function SettingControl({
   onChange: (value: SettingValue) => void;
 }) {
   const presentation = controlMeta[item.key];
+  const textMeta = textFieldMeta[item.key];
   const range = item.type === "integer" && item.max !== undefined ? `${item.min ?? 0}–${item.max}` : undefined;
   const label = presentation?.label ?? item.label;
-  const isProxy = item.key === "proxy_url";
 
   return (
     <Field
@@ -94,7 +111,7 @@ function SettingControl({
           label
         )
       }
-      hint={isProxy ? "支持 HTTP、HTTPS 和 SOCKS5" : undefined}
+      hint={textMeta?.hint}
     >
       <div className="relative min-w-0">
         <Input
@@ -105,7 +122,7 @@ function SettingControl({
           min={item.min}
           max={item.max}
           value={String(value ?? "")}
-          placeholder={isProxy ? "http://127.0.0.1:7890" : undefined}
+          placeholder={textMeta?.placeholder}
           className={
             presentation
               ? "pr-9 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"

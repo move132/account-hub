@@ -15,6 +15,7 @@ import (
 	"account-hub/internal/dreamina"
 	"account-hub/internal/idempotency"
 	"account-hub/internal/job"
+	"account-hub/internal/notify"
 	"account-hub/internal/overview"
 	"account-hub/internal/runtimelog"
 	"account-hub/internal/scheduler"
@@ -30,25 +31,26 @@ import (
 )
 
 type Application struct {
-	config      Config
-	logger      *slog.Logger
-	runtimeLogs          *logging.Buffer
-	db                   *sql.DB
-	server               *http.Server
-	cancel               context.CancelFunc
-	jobs                 *job.Manager
-	scheduler            *scheduler.Scheduler
-	workers              sync.WaitGroup
-	upstreams            []*upstream.Client
-	maintenance          func(context.Context) error
-	lifecycleMu          sync.Mutex
-	started              bool
-	stopping             bool
-	backgroundErr        error
-	runErrors            chan error
-	shutdownOnce         sync.Once
-	shutdownDone         chan struct{}
-	shutdownErr          error
+	config            Config
+	logger            *slog.Logger
+	runtimeLogs       *logging.Buffer
+	db                *sql.DB
+	server            *http.Server
+	cancel        context.CancelFunc
+	notifications *notify.Dispatcher
+	jobs          *job.Manager
+	scheduler         *scheduler.Scheduler
+	workers           sync.WaitGroup
+	upstreams         []*upstream.Client
+	maintenance       func(context.Context) error
+	lifecycleMu       sync.Mutex
+	started           bool
+	stopping          bool
+	backgroundErr     error
+	runErrors         chan error
+	shutdownOnce      sync.Once
+	shutdownDone      chan struct{}
+	shutdownErr       error
 }
 
 func New(ctx context.Context, config Config, logger *slog.Logger) (*Application, error) {
@@ -88,6 +90,9 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 	dreaminaRepository := dreamina.NewRepository(db)
 	dreaminaService := dreamina.NewService(dreaminaRepository, dreaminasdk.NewClient(upstreamClient, config.DisplayTimezone), settingRepository).WithLogger(logger.With("component", "dreamina_service"))
 
+	notifyLogger := logger.With("component", "notify")
+	wecomNotifier := notify.NewWeComClient(15*time.Second, config.DisplayTimezone, notifyLogger)
+	notifications := setupFailureNotifications(wecomNotifier, settingRepository, tokenService, dreaminaService, notifyLogger)
 	jobManager := job.NewManager(db, logger)
 	registerExecutors(jobManager, settingRepository, tokenService, dreaminaService)
 	tokenHandler := token.NewHandler(tokenService, auditRepository, jobManager)
@@ -130,7 +135,7 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 		}
 		return nil
 	}).WithAudit(auditRepository)
-	settingHandler := settings.NewHandler(settingService, settings.NewMaintenance(db).WithAudit(auditRepository)).WithAPIKeys(apiKeyService)
+	settingHandler := settings.NewHandler(settingService, settings.NewMaintenance(db).WithAudit(auditRepository)).WithAPIKeys(apiKeyService).WithWeComTester(wecomNotifier, auditRepository)
 	auditHandler := audit.NewHandler(auditRepository)
 	runtimeLogHandler := runtimelog.NewHandler(runtimeLogs, authRepository)
 	idempotencyStore := idempotency.NewStore(db)
@@ -151,8 +156,9 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 	application := &Application{
 		config: config, logger: logger, runtimeLogs: runtimeLogs,
 		db: db, jobs: jobManager, scheduler: jobScheduler,
-		upstreams: []*upstream.Client{upstreamClient, tokenUpstreamClient},
-		runErrors: make(chan error, 1), shutdownDone: make(chan struct{}),
+		notifications: notifications,
+		upstreams:     []*upstream.Client{upstreamClient, tokenUpstreamClient},
+		runErrors:         make(chan error, 1), shutdownDone: make(chan struct{}),
 		maintenance: func(ctx context.Context) error {
 			sessionErr := authRepository.DeleteExpiredSessions(ctx)
 			deleted, keyErr := idempotencyStore.PruneExpired(ctx)
@@ -214,6 +220,7 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 	mux.Handle("POST /api/v1/jobs/{id}/cancellations", authHandler.RequireMutation(http.HandlerFunc(jobHandler.Cancel)))
 	mux.Handle("GET /api/v1/settings", authHandler.Require(http.HandlerFunc(settingHandler.Get)))
 	mux.Handle("POST /api/v1/settings", authHandler.RequireMutation(http.HandlerFunc(settingHandler.Patch)))
+	mux.Handle("POST /api/v1/settings/wecom-test", authHandler.RequireMutation(http.HandlerFunc(settingHandler.TestWeCom)))
 	mux.Handle("POST /api/v1/history-log-cleanups", authHandler.RequireMutation(http.HandlerFunc(settingHandler.CleanupHistory)))
 	mux.Handle("GET /api/v1/audit-logs", authHandler.Require(http.HandlerFunc(auditHandler.List)))
 	mux.Handle("GET /api/v1/runtime-logs/stream", authHandler.Require(http.HandlerFunc(runtimeLogHandler.Stream)))

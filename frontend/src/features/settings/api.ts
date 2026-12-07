@@ -32,3 +32,10 @@ export async function cleanupHistory(before: number) {
   });
   return data.result;
 }
+
+export function testWeComNotification(payload: { url: string; chat_id: string }) {
+  return api<{ sent: boolean }>("/api/v1/settings/wecom-test", {
+    method: "POST",
+    ...jsonBody(payload),
+  });
+}

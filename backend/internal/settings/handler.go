@@ -26,6 +26,10 @@ type APIKeyManager interface {
 	Delete(context.Context, string) error
 }
 
+type WeComTester interface {
+	SendTest(ctx context.Context, endpoint, chatID string) error
+}
+
 type apiKeyAction struct {
 	Action string `json:"action"`
 	Name   string `json:"name,omitempty"`
@@ -36,6 +40,8 @@ type Handler struct {
 	repository  Store
 	maintenance HistoryCleaner
 	apiKeys     APIKeyManager
+	wecom       WeComTester
+	audit       *audit.Repository
 }
 
 func NewHandler(repository Store, maintenance HistoryCleaner) *Handler {
@@ -44,6 +50,12 @@ func NewHandler(repository Store, maintenance HistoryCleaner) *Handler {
 
 func (h *Handler) WithAPIKeys(manager APIKeyManager) *Handler {
 	h.apiKeys = manager
+	return h
+}
+
+func (h *Handler) WithWeComTester(tester WeComTester, auditRepo *audit.Repository) *Handler {
+	h.wecom = tester
+	h.audit = auditRepo
 	return h
 }
 
@@ -139,4 +151,34 @@ func (h *Handler) CleanupHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpserver.Write(w, http.StatusOK, map[string]any{"result": result}, "清理成功")
+}
+
+func (h *Handler) TestWeCom(w http.ResponseWriter, r *http.Request) {
+	if h.wecom == nil {
+		httpserver.Error(w, r, http.StatusServiceUnavailable, "WECOM_NOTIFY_UNAVAILABLE", "企业微信通知服务暂不可用", nil)
+		return
+	}
+	var body struct {
+		URL    string `json:"url"`
+		ChatID string `json:"chat_id"`
+	}
+	if !httpserver.DecodeJSON(w, r, &body) {
+		return
+	}
+	if err := ValidateWeComConfig(body.URL, body.ChatID); err != nil {
+		httpserver.Error(w, r, http.StatusBadRequest, "INVALID_WECOM_CONFIG", err.Error(), nil)
+		return
+	}
+	if err := h.wecom.SendTest(r.Context(), body.URL, body.ChatID); err != nil {
+		httpserver.Error(w, r, http.StatusBadGateway, "WECOM_TEST_FAILED", err.Error(), nil)
+		return
+	}
+	if h.audit != nil {
+		session, _ := auth.SessionFromContext(r.Context())
+		_ = h.audit.Log(r.Context(), audit.Entry{
+			AdminID: session.AdminID, Action: "wecom_notify_test", TargetKind: "settings",
+			Summary: "发送企业微信测试通知", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr,
+		})
+	}
+	httpserver.Write(w, http.StatusOK, map[string]any{"sent": true}, "测试通知发送成功")
 }

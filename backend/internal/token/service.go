@@ -20,12 +20,22 @@ type SettingsReader interface {
 	Snapshot(context.Context) (settings.Snapshot, error)
 }
 
+type OperationFailure struct {
+	Operation    string
+	TargetID     string
+	TargetLabel  string
+	ErrorCode    string
+	ErrorMessage string
+	CompletedAt  time.Time
+}
+
 type Service struct {
 	repository *Repository
 	client     UpstreamClient
 	settings   SettingsReader
 	now        func() time.Time
 	logger     *slog.Logger
+	onFailure  func(OperationFailure)
 }
 
 const (
@@ -56,6 +66,11 @@ func (s *Service) WithLogger(logger *slog.Logger) *Service {
 	if logger != nil {
 		s.logger = logger
 	}
+	return s
+}
+
+func (s *Service) WithFailureHook(fn func(OperationFailure)) *Service {
+	s.onFailure = fn
 	return s
 }
 
@@ -251,6 +266,7 @@ func (s *Service) Check(ctx context.Context, id string) (View, error) {
 		return View{}, err
 	}
 	if operationErr != nil {
+		s.notifyFailure(updated, attempt, operationErr)
 		return ToView(updated), operationErr
 	}
 	return ToView(updated), nil
@@ -297,6 +313,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 		return View{}, err
 	}
 	if operationErr != nil {
+		s.notifyFailure(updated, attempt, operationErr)
 		return ToView(updated), operationErr
 	}
 	s.logger.Info("令牌刷新成功", "token_id", id, "trigger", refreshTrigger(ctx), "next_refresh_at", next)
@@ -318,6 +335,24 @@ func (s *Service) finishAttempt(attempt *Attempt, operationErr error) {
 		attempt.OperationKey = ""
 		attempt.Status, attempt.ErrorCode, attempt.ErrorMessage = "failed", upstream.Code(operationErr), operationErr.Error()
 	}
+}
+
+func (s *Service) notifyFailure(record Record, attempt Attempt, operationErr error) {
+	if s.onFailure == nil || operationErr == nil || errors.Is(operationErr, context.Canceled) {
+		return
+	}
+	completedAt := s.now().UTC()
+	if attempt.CompletedAt != nil {
+		completedAt = time.UnixMilli(*attempt.CompletedAt).UTC()
+	}
+	s.onFailure(OperationFailure{
+		Operation:    attempt.Operation,
+		TargetID:     record.ID,
+		TargetLabel:  attempt.TargetLabel,
+		ErrorCode:    attempt.ErrorCode,
+		ErrorMessage: attempt.ErrorMessage,
+		CompletedAt:  completedAt,
+	})
 }
 
 func (s *Service) Attempts(ctx context.Context, id string, page, pageSize int) ([]Attempt, int, int, error) {
