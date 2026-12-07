@@ -184,7 +184,7 @@ func FormatOperationFailure(targetKind, operation, targetLabel, targetID, errorC
 	}
 	opLabel = markdownText.Replace(opLabel)
 	return fmt.Sprintf(
-		"### 账号%s失败\n 账号类型：`%s`\n 操作类型：`%s`\n 账号标识：`%s`\n 错误代码：`%s`\n 失败原因：`%s`\n 操作时间：`%s`",
+		"**账号%s失败**\n> 账号类型：%s\n> 操作类型：%s\n> 账号标识：%s\n> 错误代码：%s\n> 失败原因：%s\n> 操作时间：%s",
 		opLabel, kindLabel, opLabel, account, code, reason, at.In(loc).Format("2006-01-02 15:04:05"),
 	)
 }
@@ -194,7 +194,7 @@ func FormatTestMessage(at time.Time, loc *time.Location) string {
 		loc = time.Local
 	}
 	return fmt.Sprintf(
-		"### Account Hub 通知测试\n- **状态**：连接成功\n- **时间**：%s\n\n> 当账号检查或刷新失败时，将通过此通道发送告警通知。",
+		"**Account Hub 通知测试**\n> 状态：连接成功\n> 时间：%s\n> 说明：当账号检查或刷新失败时，将通过此通道发送告警通知。",
 		at.In(loc).Format("2006-01-02 15:04:05"),
 	)
 }
