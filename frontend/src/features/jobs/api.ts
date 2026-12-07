@@ -31,8 +31,9 @@ export function fetchJobs(params: JobListParams) {
   return api<JobPageData>(`/api/v1/jobs?${query}`);
 }
 
-export async function fetchJob(id: string) {
-  const data = await api<{ job: JobView }>(`/api/v1/jobs/${id}`);
+export async function fetchJob(id: string, options: { summary?: boolean; signal?: AbortSignal } = {}) {
+  const query = options.summary ? "?summary=true" : "";
+  const data = await api<{ job: JobView }>(`/api/v1/jobs/${encodeURIComponent(id)}${query}`, { signal: options.signal });
   return data.job;
 }
 

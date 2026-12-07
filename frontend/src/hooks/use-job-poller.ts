@@ -1,58 +1,63 @@
-import { useEffect } from "react";
-import { api, errorMessage } from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { fetchJob } from "@/features/jobs/api";
+import { isJobActive } from "@/features/jobs/types";
+import { errorMessage } from "@/lib/api";
 import { useToast } from "@/providers/toast-provider";
 
-export interface ImportJobTracker {
+interface JobTracker {
   id: string;
-  skipped?: number;
+  skipped: number;
+  completedTitle: string;
 }
 
-interface JobProgressResponse {
-  job: {
-    state: string;
-    succeeded: number;
-    failed: number;
-  };
+export function useTrackedJobs() {
+  const [jobs, setJobs] = useState<JobTracker[]>([]);
+  const trackJob = useCallback((job: JobTracker) => {
+    setJobs((current) => current.some(({ id }) => id === job.id) ? current : [...current, job]);
+  }, []);
+  const clearJob = useCallback((id: string) => {
+    setJobs((current) => current.filter((job) => job.id !== id));
+  }, []);
+  return { jobs, trackJob, clearJob };
 }
 
-export function useImportJobPoller({
+export function JobPoller({
   job,
-  completedTitle,
   onClear,
   onComplete,
 }: {
-  job: ImportJobTracker | null;
-  completedTitle: string;
-  onClear: () => void;
-  onComplete: () => Promise<void> | void;
+  job: JobTracker;
+  onClear: (id: string) => void;
+  onComplete: () => void;
 }) {
   const { notify } = useToast();
 
   useEffect(() => {
-    if (!job) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
 
     const poll = async () => {
       try {
-        const { job: current } = await api<JobProgressResponse>(`/api/v1/jobs/${job.id}`, {
-          signal: controller.signal,
-        });
+        const current = await fetchJob(job.id, { summary: true, signal: controller.signal });
         if (controller.signal.aborted) return;
-        if (current.state === "queued" || current.state === "running") {
+        if (isJobActive(current)) {
           timer = setTimeout(() => void poll(), 1000);
           return;
         }
-        onClear();
+        onClear(job.id);
+        const cancelled = current.state === "cancelled";
+        const counts = [`成功 ${current.succeeded} 条`, `失败 ${current.failed} 条`];
+        if (cancelled || current.cancelled > 0) counts.push(`取消 ${current.cancelled} 条`);
+        counts.push(`跳过 ${job.skipped} 条`);
         notify(
-          completedTitle,
-          `成功 ${current.succeeded} 条，失败 ${current.failed} 条` + (job.skipped === undefined ? "" : `，跳过 ${job.skipped} 条`),
-          current.failed > 0 ? "danger" : "success",
+          cancelled ? "任务已取消" : job.completedTitle,
+          counts.join("，"),
+          cancelled ? "warning" : current.failed > 0 ? "danger" : "success",
         );
-        await onComplete();
+        onComplete();
       } catch (error) {
         if (controller.signal.aborted) return;
-        onClear();
+        onClear(job.id);
         notify("暂时无法获取任务结果", `可在批量任务中查看。${errorMessage(error)}`, "danger");
       }
     };
@@ -62,5 +67,7 @@ export function useImportJobPoller({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [job, completedTitle, onClear, onComplete, notify]);
+  }, [job, onClear, onComplete, notify]);
+
+  return null;
 }

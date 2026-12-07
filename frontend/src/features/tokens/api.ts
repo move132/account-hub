@@ -1,4 +1,5 @@
 import type { AttemptPageData } from "@/components/shared";
+import type { JobView } from "@/features/jobs/types";
 import { api, createRequestId, downloadApiFile, jsonBody } from "@/lib/api";
 import { contentPath } from "./content-utils";
 import type {
@@ -22,7 +23,7 @@ interface TokenPageData {
   total_pages: number;
 }
 
-export function fetchTokens(params: { page: number; pageSize: number; search: string; status: string; checkState: string }) {
+export function fetchTokens(params: { page: number; pageSize: number; search: string; status: string; checkState: string }, signal?: AbortSignal) {
   const query = new URLSearchParams({
     page: String(params.page),
     page_size: String(params.pageSize),
@@ -30,7 +31,7 @@ export function fetchTokens(params: { page: number; pageSize: number; search: st
   });
   if (params.status !== "all") query.set("status", params.status);
   if (params.checkState !== "all") query.set("check_state", params.checkState);
-  return api<TokenPageData>(`/api/v1/tokens?${query}`);
+  return api<TokenPageData>(`/api/v1/tokens?${query}`, { signal });
 }
 
 export async function fetchToken(id: string) {
@@ -81,7 +82,7 @@ export function runTokenAction(id: string, action: "checks" | "refreshes") {
 }
 
 export function createTokenBatchJob(action: string, ids: string[]) {
-  return api<{ job: { id: string } }>("/api/v1/token-batch-jobs", {
+  return api<{ job: JobView }>("/api/v1/token-batch-jobs", {
     method: "POST",
     headers: { "Idempotency-Key": createRequestId() },
     ...jsonBody({ action, ids }),

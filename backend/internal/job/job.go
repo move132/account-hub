@@ -262,8 +262,12 @@ func scanJob(row rowScanner) (Job, error) {
 	}
 	return result, nil
 }
+func (m *Manager) GetSummary(ctx context.Context, id string) (Job, error) {
+	return scanJob(m.db.QueryRowContext(ctx, "SELECT "+jobColumns+" FROM jobs WHERE id=?", id))
+}
+
 func (m *Manager) Get(ctx context.Context, id string) (Job, error) {
-	result, err := scanJob(m.db.QueryRowContext(ctx, "SELECT "+jobColumns+" FROM jobs WHERE id=?", id))
+	result, err := m.GetSummary(ctx, id)
 	if err != nil {
 		return Job{}, err
 	}

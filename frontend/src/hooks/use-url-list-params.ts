@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, type NavigateOptions } from "react-router-dom";
 import { parsePageSize } from "@/lib/pagination";
 import { useDebouncedValue } from "./use-debounced-value";
 
@@ -14,12 +14,12 @@ export function useUrlListParams(debounceMs = 300) {
   const debouncedSearch = useDebouncedValue(search, debounceMs);
 
   const updateParam = useCallback(
-    (key: "page" | "page_size" | "search" | "status" | "check_state", value: string) => {
+    (key: "page" | "page_size" | "search" | "status" | "check_state", value: string, options?: NavigateOptions) => {
       const next = new URLSearchParams(params);
       if (!value || value === "all") next.delete(key);
       else next.set(key, value);
       if (key !== "page") next.set("page", "1");
-      setParams(next);
+      setParams(next, options);
     },
     [params, setParams],
   );

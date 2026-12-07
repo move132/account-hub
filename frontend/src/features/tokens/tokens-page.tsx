@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import CheckCircle from "lucide-react/dist/esm/icons/circle-check.mjs";
 import HardDrive from "lucide-react/dist/esm/icons/hard-drive.mjs";
@@ -23,8 +23,8 @@ import {
   Spinner,
   type Column,
 } from "@/components/ui";
-import { useImportJobPoller, type ImportJobTracker } from "@/hooks/use-job-poller";
-import { useUrlListParams } from "@/hooks/use-url-list-params";
+import { useAccountList } from "@/hooks/use-account-list";
+import { JobPoller, useTrackedJobs } from "@/hooks/use-job-poller";
 import { errorMessage, saveBlob } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { accountStatusLabel, accountStatusTone, checkStateLabel, checkStateTone } from "@/lib/status";
@@ -53,48 +53,16 @@ const checkStateFilterOptions = [
 ];
 
 export function TokensPage() {
-  const { page, pageSize, search, debouncedSearch, status, checkState, updateParam } = useUrlListParams();
-  const [items, setItems] = useState<TokenView[]>([]);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState(new Set<string>());
+  const { page, pageSize, search, status, checkState, updateParam, items, total, totalPages, loading, selected, setSelected, reload } =
+    useAccountList(fetchTokens, "GPT账号加载失败");
+  const { jobs, trackJob, clearJob } = useTrackedJobs();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<TokenEditView | null>(null);
   const [deleting, setDeleting] = useState<TokenView | null>(null);
   const [content, setContent] = useState<TokenView | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [importJob, setImportJob] = useState<ImportJobTracker | null>(null);
-  const [batchJob, setBatchJob] = useState<ImportJobTracker | null>(null);
   const [exporting, setExporting] = useState(false);
   const { notify } = useToast();
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await fetchTokens({ page, pageSize, search: debouncedSearch, status, checkState });
-      setItems(data.items);
-      setTotal(data.total);
-      setTotalPages(data.total_pages);
-      setSelected(new Set());
-    } catch (error) {
-      notify("GPT账号加载失败", errorMessage(error), "danger");
-    } finally {
-      setLoading(false);
-    }
-  }, [page, pageSize, debouncedSearch, status, checkState, notify]);
-
-  useEffect(() => { void load(); }, [load]);
-  const clearImportJob = useCallback(() => setImportJob(null), []);
-  useImportJobPoller({ job: importJob, completedTitle: "GPT账号导入完成", onClear: clearImportJob, onComplete: load });
-  const clearBatchJob = useCallback(() => setBatchJob(null), []);
-  useImportJobPoller({ job: batchJob, completedTitle: "批量任务完成", onClear: clearBatchJob, onComplete: load });
-
-  // 删除等操作后当前页可能越界，回退到最后一页
-  useEffect(() => {
-    const lastPage = Math.max(totalPages, 1);
-    if (!loading && page > lastPage) updateParam("page", String(lastPage));
-  }, [loading, page, totalPages, updateParam]);
 
   const openCreate = () => { setEditing(null); setFormOpen(true); };
   const openEdit = useCallback(async (item: TokenView) => {
@@ -112,7 +80,7 @@ export function TokensPage() {
       await deleteToken(deleting.id);
       notify("GPT账号已删除");
       setDeleting(null);
-      await load();
+      reload();
     } catch (error) {
       notify("删除失败", errorMessage(error), "danger");
     }
@@ -122,19 +90,21 @@ export function TokensPage() {
     try {
       await runTokenAction(item.id, name);
       notify(name === "checks" ? "检查完成" : "刷新完成");
-      await load();
     } catch (error) {
       notify("操作失败", errorMessage(error), "danger");
+    } finally {
+      reload();
     }
-  }, [load, notify]);
+  }, [reload, notify]);
 
   const batch = async (actionName: string) => {
-    if (!selected.size) return;
+    const ids = [...selected];
+    if (!ids.length) return;
     try {
-      const data = await createTokenBatchJob(actionName, [...selected]);
-      notify("批量任务已创建", data.job.id, "info");
-      setSelected(new Set());
-      setBatchJob({ id: data.job.id });
+      const { job } = await createTokenBatchJob(actionName, ids);
+      notify("批量任务已创建", job.id, "info");
+      setSelected((current) => current === selected ? new Set() : current);
+      trackJob({ id: job.id, skipped: ids.length - job.total, completedTitle: "批量任务完成" });
     } catch (error) {
       notify("创建任务失败", errorMessage(error), "danger");
     }
@@ -187,9 +157,10 @@ export function TokensPage() {
 
   return (
     <>
+      {jobs.map((job) => <JobPoller key={job.id} job={job} onClear={clearJob} onComplete={reload} />)}
       {importOpen ? (
         <Suspense fallback={<Dialog open onOpenChange={setImportOpen} title="导入 GPT账号"><Spinner label="加载导入工具" /></Dialog>}>
-          <TokenImportDialog onClose={() => setImportOpen(false)} onImported={(id, skipped) => { if (id) setImportJob({ id, skipped }); }} />
+          <TokenImportDialog onClose={() => setImportOpen(false)} onImported={(id, skipped) => { if (id) trackJob({ id, skipped, completedTitle: "GPT账号导入完成" }); }} />
         </Suspense>
       ) : null}
       {content ? (
@@ -208,7 +179,7 @@ export function TokensPage() {
             <Input aria-label="搜索 GPT账号" name="token-search" autoComplete="off" spellCheck={false} className="max-w-sm" placeholder="搜索名称、邮箱或标注…" value={search} onChange={(event) => updateParam("search", event.target.value)} />
             <Select ariaLabel="GPT账号状态筛选" value={status} onValueChange={(value) => updateParam("status", value)} options={statusFilterOptions} />
             <Select ariaLabel="GPT账号检查结果筛选" value={checkState} onValueChange={(value) => updateParam("check_state", value)} options={checkStateFilterOptions} />
-            <IconButton aria-label="刷新列表" title="刷新列表" disabled={loading} onClick={() => void load()}>
+            <IconButton aria-label="刷新列表" title="刷新列表" disabled={loading} onClick={reload}>
               <RefreshCw aria-hidden="true" className={loading ? "animate-spin" : undefined} />
             </IconButton>
           </div>
@@ -217,7 +188,7 @@ export function TokensPage() {
         {loading ? <LoadingPanel /> : <DataTable columns={columns} rows={items} selected={selected} onSelectionChange={setSelected} emptyText="还没有 GPT账号" />}
         <Pagination page={page} totalPages={totalPages} pageSize={pageSize} onPageSizeChange={(value) => updateParam("page_size", String(value))} onPageChange={(value) => updateParam("page", String(value))} />
       </Card>
-      <TokenFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={load} />
+      <TokenFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={reload} />
       <ConfirmDialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)} title="删除 GPT账号" description={`确定删除 ${deleting?.email || deleting?.name || "该 GPT账号"}？凭据将立即删除。`} confirmLabel="删除" danger onConfirm={() => void remove()} />
     </>
   );

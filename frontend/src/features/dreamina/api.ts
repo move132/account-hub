@@ -1,4 +1,5 @@
 import type { AttemptPageData } from "@/components/shared";
+import type { JobView } from "@/features/jobs/types";
 import { api, createRequestId, downloadApiFile, jsonBody } from "@/lib/api";
 import { asRecord } from "./media";
 import type { DreaminaAttempt, DreaminaEditView, DreaminaFormValues, DreaminaView } from "./types";
@@ -14,11 +15,11 @@ interface DreaminaPageData {
 const accountPath = (id: string) => `/api/v1/dreamina/accounts/${encodeURIComponent(id)}`;
 const idempotent = () => ({ "Idempotency-Key": createRequestId() });
 
-export function fetchDreaminaAccounts(params: { page: number; pageSize: number; search: string; status: string; checkState: string }) {
+export function fetchDreaminaAccounts(params: { page: number; pageSize: number; search: string; status: string; checkState: string }, signal?: AbortSignal) {
   const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize), search: params.search });
   if (params.status !== "all") query.set("status", params.status);
   if (params.checkState !== "all") query.set("check_state", params.checkState);
-  return api<DreaminaPageData>(`/api/v1/dreamina/accounts?${query}`);
+  return api<DreaminaPageData>(`/api/v1/dreamina/accounts?${query}`, { signal });
 }
 
 export async function fetchDreaminaAccount(id: string) {
@@ -56,7 +57,7 @@ export function runDreaminaAction(id: string, action: "checks" | "refreshes") {
 }
 
 export function createDreaminaBatchJob(action: string, ids: string[]) {
-  return api<{ job: { id: string } }>("/api/v1/dreamina-batch-jobs", { method: "POST", headers: idempotent(), ...jsonBody({ action, ids }) });
+  return api<{ job: JobView }>("/api/v1/dreamina-batch-jobs", { method: "POST", headers: idempotent(), ...jsonBody({ action, ids }) });
 }
 
 export function exportDreaminaSessions() {
