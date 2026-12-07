@@ -46,7 +46,7 @@ export function Checkbox({
       checked={checked}
       disabled={disabled}
       onCheckedChange={(value) => onCheckedChange(value === true)}
-      className="grid size-4 place-items-center rounded border border-app-border bg-app-muted text-[11px] text-black outline-none data-[state=checked]:border-app-primary data-[state=checked]:bg-app-primary disabled:pointer-events-none disabled:opacity-40"
+      className="grid size-4 cursor-pointer place-items-center rounded border border-app-subtle/55 bg-app-surface text-[11px] text-white outline-none transition-colors hover:border-app-primary dark:border-app-subtle/80 dark:bg-app-hover dark:text-black data-[state=checked]:border-app-primary data-[state=checked]:bg-app-primary disabled:pointer-events-none disabled:opacity-40"
     >
       <RadixCheckbox.Indicator>
         <Check aria-hidden="true" className="size-3" strokeWidth={2.25} />
