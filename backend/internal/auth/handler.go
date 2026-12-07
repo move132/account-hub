@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"net"
 	"net/http"
 	"net/netip"
@@ -16,6 +15,7 @@ import (
 	"account-hub/pkg/apperror"
 	"account-hub/pkg/httpserver"
 	"account-hub/pkg/principal"
+	"account-hub/pkg/security"
 )
 
 const (
@@ -32,17 +32,21 @@ type attemptBucket struct {
 	WindowStart time.Time
 }
 
+type attemptLimiter struct {
+	mu      sync.Mutex
+	buckets map[string]attemptBucket
+}
+
 type Handler struct {
-	service        *Service
-	audit          *audit.Repository
-	trustedProxies []netip.Prefix
-	mu             sync.Mutex
-	attempts       map[string]attemptBucket
-	overflow       [overflowBuckets]attemptBucket
+	service         *Service
+	audit           *audit.Repository
+	trustedProxies  []netip.Prefix
+	accountAttempts attemptLimiter
+	ipAttempts      attemptLimiter
 }
 
 func NewHandler(service *Service, auditRepository *audit.Repository) *Handler {
-	return &Handler{service: service, audit: auditRepository, attempts: make(map[string]attemptBucket)}
+	return &Handler{service: service, audit: auditRepository}
 }
 
 func (h *Handler) WithTrustedProxies(raw []string) (*Handler, error) {
@@ -102,10 +106,9 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	if !httpserver.DecodeJSON(w, r, &body) {
 		return
 	}
-	host := h.clientIP(r)
-	accountKey := "acct|" + host + "|" + body.Username
-	ipKey := "ip|" + host
-	if h.rateLimited(accountKey, 5) || h.rateLimited(ipKey, 20) {
+	ip := h.clientIP(r)
+	accountKey := ip + "|" + security.HashToken(body.Username)
+	if h.accountAttempts.rateLimited(accountKey, 5) || h.ipAttempts.rateLimited(ip, 20) {
 		_ = h.audit.Log(r.Context(), audit.Entry{Action: "login_rate_limited", TargetKind: "auth", Summary: "登录触发限流", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
 		httpserver.Error(w, r, http.StatusTooManyRequests, "LOGIN_RATE_LIMITED", "登录尝试过于频繁，请稍后重试", nil)
 		return
@@ -113,8 +116,8 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	sessionToken, csrfToken, session, err := h.service.Login(r.Context(), body.Username, body.Password)
 	if err != nil {
 		if errors.Is(err, ErrInvalidCredentials) {
-			h.recordFailure(accountKey)
-			h.recordFailure(ipKey)
+			h.accountAttempts.recordFailure(accountKey)
+			h.ipAttempts.recordFailure(ip)
 		}
 		_ = h.audit.Log(r.Context(), audit.Entry{Action: "login_failed", TargetKind: "auth", Summary: "管理员登录失败", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
 		if errors.Is(err, ErrInvalidCredentials) {
@@ -124,7 +127,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		httpserver.ReportError(w, r, err, "LOGIN_FAILED", "登录失败")
 		return
 	}
-	h.clearFailures(accountKey)
+	h.accountAttempts.clearFailures(accountKey)
 	setCookies(w, sessionToken, csrfToken, time.UnixMilli(session.ExpiresAt), r.TLS != nil)
 	_ = h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "login", TargetKind: "auth", Summary: "管理员登录", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
 	httpserver.Write(w, http.StatusOK, map[string]any{
@@ -152,6 +155,12 @@ func parseTrustedProxies(raw []string) ([]netip.Prefix, error) {
 			if err != nil {
 				return nil, fmt.Errorf("invalid trusted proxy CIDR %q: %w", entry, err)
 			}
+			if prefix.Addr().Is4In6() {
+				if prefix.Bits() < 96 {
+					return nil, fmt.Errorf("invalid trusted proxy CIDR %q: IPv4-mapped prefix needs at least 96 bits", entry)
+				}
+				prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+			}
 			prefixes = append(prefixes, prefix.Masked())
 			continue
 		}
@@ -177,29 +186,35 @@ func (h *Handler) isTrustedProxy(addr netip.Addr) bool {
 
 func (h *Handler) clientIP(r *http.Request) string {
 	peer := remoteHost(r.RemoteAddr)
-	if len(h.trustedProxies) == 0 {
-		return peer
-	}
 	peerAddr, err := netip.ParseAddr(peer)
-	if err != nil || !h.isTrustedProxy(peerAddr) {
+	if err != nil {
 		return peer
 	}
-	var forwarded []netip.Addr
-	for _, header := range r.Header.Values("X-Forwarded-For") {
-		for _, part := range strings.Split(header, ",") {
-			if addr, err := netip.ParseAddr(strings.TrimSpace(part)); err == nil {
-				forwarded = append(forwarded, addr.Unmap())
+	peerAddr = peerAddr.WithZone("").Unmap()
+	peer = peerAddr.String()
+	if !h.isTrustedProxy(peerAddr) {
+		return peer
+	}
+	// Each trusted proxy must append its observed peer to the chain.
+	headers := r.Header.Values("X-Forwarded-For")
+	for i := len(headers) - 1; i >= 0; i-- {
+		hops := strings.Split(headers[i], ",")
+		for j := len(hops) - 1; j >= 0; j-- {
+			hop := strings.TrimSpace(hops[j])
+			addr, err := netip.ParseAddr(hop)
+			if err != nil {
+				endpoint, err := netip.ParseAddrPort(hop)
+				if err != nil {
+					return peer
+				}
+				addr = endpoint.Addr()
 			}
-		}
-	}
-	for i := len(forwarded) - 1; i >= 0; i-- {
-		if !h.isTrustedProxy(forwarded[i]) {
-			return forwarded[i].String()
-		}
-	}
-	if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
-		if addr, err := netip.ParseAddr(realIP); err == nil {
-			return addr.Unmap().String()
+			if addr.Zone() != "" {
+				return peer
+			}
+			if !h.isTrustedProxy(addr) {
+				return addr.Unmap().String()
+			}
 		}
 	}
 	return peer
@@ -266,65 +281,54 @@ func clearCookies(w http.ResponseWriter, secure bool) {
 
 const (
 	loginWindow       = 15 * time.Minute
-	maxAttemptBuckets = 2048
-	overflowBuckets   = 64
+	maxAttemptBuckets = 1024 // Per limiter.
 )
 
-func (h *Handler) rateLimited(key string, limit int) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	now := time.Now()
-	if bucket, ok := h.attempts[key]; ok {
-		if now.Sub(bucket.WindowStart) > loginWindow {
-			delete(h.attempts, key)
-			return false
-		}
-		return bucket.Count >= limit
-	}
-	slot := &h.overflow[overflowSlot(key)]
-	if slot.WindowStart.IsZero() || now.Sub(slot.WindowStart) > loginWindow {
+func (l *attemptLimiter) rateLimited(key string, limit int) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	bucket, ok := l.buckets[key]
+	if !ok {
 		return false
 	}
-	return slot.Count >= limit
+	if time.Since(bucket.WindowStart) > loginWindow {
+		delete(l.buckets, key)
+		return false
+	}
+	return bucket.Count >= limit
 }
 
-func (h *Handler) recordFailure(key string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+func (l *attemptLimiter) recordFailure(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	now := time.Now()
-	if len(h.attempts) >= 256 {
-		for k, b := range h.attempts {
+	bucket, exists := l.buckets[key]
+	if !exists && len(l.buckets) >= maxAttemptBuckets {
+		var oldestKey string
+		var oldest time.Time
+		for k, b := range l.buckets {
 			if now.Sub(b.WindowStart) > loginWindow {
-				delete(h.attempts, k)
+				delete(l.buckets, k)
+			} else if oldest.IsZero() || b.WindowStart.Before(oldest) {
+				oldestKey, oldest = k, b.WindowStart
 			}
 		}
-		if len(h.attempts) >= maxAttemptBuckets {
-			if _, exists := h.attempts[key]; !exists {
-				slot := &h.overflow[overflowSlot(key)]
-				if slot.WindowStart.IsZero() || now.Sub(slot.WindowStart) > loginWindow {
-					*slot = attemptBucket{WindowStart: now}
-				}
-				slot.Count++
-				return
-			}
+		if len(l.buckets) >= maxAttemptBuckets {
+			delete(l.buckets, oldestKey)
 		}
 	}
-	bucket := h.attempts[key]
-	if bucket.WindowStart.IsZero() || now.Sub(bucket.WindowStart) > loginWindow {
+	if !exists || now.Sub(bucket.WindowStart) > loginWindow {
 		bucket = attemptBucket{WindowStart: now}
 	}
 	bucket.Count++
-	h.attempts[key] = bucket
+	if l.buckets == nil {
+		l.buckets = make(map[string]attemptBucket)
+	}
+	l.buckets[key] = bucket
 }
 
-func overflowSlot(key string) int {
-	hasher := fnv.New64a()
-	_, _ = hasher.Write([]byte(key))
-	return int(hasher.Sum64() % overflowBuckets)
-}
-
-func (h *Handler) clearFailures(key string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	delete(h.attempts, key)
+func (l *attemptLimiter) clearFailures(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.buckets, key)
 }

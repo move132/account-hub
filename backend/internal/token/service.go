@@ -278,31 +278,50 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	if err != nil {
 		return View{}, err
 	}
-	if prev, found, err := s.repository.recordedOperation(ctx, id, "refresh"); err != nil {
+	attempt, found, err := s.repository.recordedOperation(ctx, id, "refresh")
+	if err != nil {
 		return View{}, err
-	} else if found {
-		if prev.Status == "succeeded" {
+	}
+	resuming := found && attempt.resumeCredentialVersion != 0
+	if found && !resuming {
+		if attempt.Status == "succeeded" {
 			return ToView(record), nil
 		}
-		return ToView(record), recordedOperationError(prev)
+		return ToView(record), recordedOperationError(attempt)
+	}
+	if resuming && attempt.resumeCredentialVersion != record.CredentialVersion {
+		return View{}, ErrCredentialConflict
 	}
 	if record.SessionToken == "" {
 		return View{}, apperror.New(apperror.Validation, "该记录没有 session_token")
 	}
-	attempt, err := s.newAttempt(ctx, record, "refresh")
-	if err != nil {
-		return View{}, err
+	var result RefreshResult
+	var operationErr error
+	if resuming {
+		result = RefreshResult{AccessToken: record.AccessToken, SessionToken: record.SessionToken, Expires: record.AccessExpiresAt}
+		attempt.resumeCredentialVersion = 0
+		attempt.ErrorCode, attempt.ErrorMessage = "", ""
+	} else {
+		attempt, err = s.newAttempt(ctx, record, "refresh")
+		if err != nil {
+			return View{}, err
+		}
+		result, operationErr = s.client.Refresh(ctx, record.SessionToken)
 	}
-	result, operationErr := s.client.Refresh(ctx, record.SessionToken)
 	var profile Profile
+	var profileInterrupted bool
 	if operationErr != nil {
 		operationErr = &refreshError{stage: refreshStageSession, cause: operationErr}
 	} else {
 		profile, operationErr = s.client.Check(ctx, result.AccessToken)
 		profile.Email = strings.ToLower(strings.TrimSpace(profile.Email))
 		if operationErr != nil {
-			operationErr = &refreshError{stage: refreshStageProfile, cause: operationErr}
+			profileInterrupted = ctx.Err() != nil && errors.Is(operationErr, context.Canceled)
+			operationErr = &refreshError{stage: refreshStageProfile, credentialsPersisted: resuming, cause: operationErr}
 		}
+	}
+	if resuming && profileInterrupted {
+		return ToView(record), operationErr
 	}
 	if profile.Email != "" {
 		attempt.TargetLabel = profile.Email
@@ -312,8 +331,12 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 			upstream.Code(operationErr) != upstream.InvalidCredentials ||
 			(result.SessionToken != "" && result.SessionToken != record.SessionToken))
 	s.finishAttempt(&attempt, operationErr)
-	if operationErr != nil && credentialsWillPersist {
+	if operationErr != nil && (resuming || credentialsWillPersist) {
 		attempt.OperationKey = operationKey(ctx)
+		if profileInterrupted && attempt.OperationKey != "" {
+			// CompleteRefresh saves the credentials and advances their version.
+			attempt.resumeCredentialVersion = record.CredentialVersion + 1
+		}
 	}
 	writeCtx, cancel := completionContext(ctx)
 	defer cancel()
@@ -330,7 +353,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	if operationErr != nil {
 		var rErr *refreshError
 		if errors.As(operationErr, &rErr) {
-			rErr.credentialsPersisted = credentialsWillPersist
+			rErr.credentialsPersisted = resuming || credentialsWillPersist
 		}
 		s.notifyFailure(updated, attempt, operationErr)
 		return ToView(updated), operationErr
@@ -347,6 +370,7 @@ func (s *Service) recordRefreshDuplicate(writeCtx, callCtx context.Context, reco
 	attempt.ErrorCode = "TOKEN_DUPLICATE"
 	attempt.ErrorMessage = dupErr.Error()
 	attempt.OperationKey = operationKey(callCtx)
+	attempt.resumeCredentialVersion = 0
 	backoff := refreshpolicy.NextDeadline(writeCtx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), interval, dupErr)
 	updated, fallbackErr := s.repository.RecordRefreshFailure(writeCtx, record, backoff, attempt)
 	if fallbackErr != nil {

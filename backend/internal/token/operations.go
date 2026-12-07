@@ -35,12 +35,24 @@ func (r *Repository) completeOperation(ctx context.Context, record Record, attem
 		}
 		return Record{}, ErrCredentialConflict
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO token_refresh_attempts
- (id, token_id, target_label, operation, status, error_code, error_message, started_at, completed_at, operation_key)
- VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?)`,
-		attempt.ID, record.ID, attempt.TargetLabel, attempt.Operation, attempt.Status, attempt.ErrorCode, attempt.ErrorMessage, attempt.StartedAt, attempt.CompletedAt, attempt.OperationKey)
+	result, err = tx.ExecContext(ctx, `INSERT INTO token_refresh_attempts
+ (id, token_id, target_label, operation, status, error_code, error_message, started_at, completed_at, operation_key, resume_credential_version)
+ VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, ?)
+ ON CONFLICT(id) DO UPDATE SET target_label = excluded.target_label, status = excluded.status,
+ error_code = excluded.error_code, error_message = excluded.error_message, completed_at = excluded.completed_at,
+ resume_credential_version = excluded.resume_credential_version
+ WHERE token_refresh_attempts.resume_credential_version = ? AND token_refresh_attempts.operation_key = excluded.operation_key`,
+		attempt.ID, record.ID, attempt.TargetLabel, attempt.Operation, attempt.Status, attempt.ErrorCode, attempt.ErrorMessage,
+		attempt.StartedAt, attempt.CompletedAt, attempt.OperationKey, attempt.resumeCredentialVersion, record.CredentialVersion)
 	if err != nil {
 		return Record{}, err
+	}
+	changed, err = result.RowsAffected()
+	if err != nil {
+		return Record{}, err
+	}
+	if changed == 0 {
+		return Record{}, ErrCredentialConflict
 	}
 	updated, err := scanRecord(tx.QueryRowContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE id = ?", record.ID))
 	if err != nil {
@@ -72,13 +84,18 @@ func (r *Repository) CompleteRefresh(ctx context.Context, record Record, result 
 	if attempt.Status == "failed" {
 		if result.AccessToken != "" {
 			if attempt.ErrorCode == upstream.InvalidCredentials {
-				if result.SessionToken != "" && result.SessionToken != record.SessionToken {
-					return r.completeOperation(ctx, record, attempt, `session_token = ?, next_refresh_at = ?,
- last_error_code = NULLIF(?, ''), last_error_message = NULLIF(?, ''),
- refresh_failures = refresh_failures + 1, credential_version = credential_version + 1, updated_at = ?`,
-						result.SessionToken, next, attempt.ErrorCode, attempt.ErrorMessage, now)
+				sessionToken := record.SessionToken
+				if result.SessionToken != "" {
+					sessionToken = result.SessionToken
 				}
-				return r.RecordRefreshFailure(ctx, record, next, attempt)
+				storedTokenRejected := result.AccessToken == record.AccessToken
+				return r.completeOperation(ctx, record, attempt, `session_token = ?, next_refresh_at = ?,
+ check_state = CASE WHEN ? THEN 'invalid' ELSE check_state END,
+ last_checked_at = CASE WHEN ? THEN ? ELSE last_checked_at END,
+ last_error_code = NULLIF(?, ''), last_error_message = NULLIF(?, ''),
+ refresh_failures = refresh_failures + 1, credential_version = credential_version + CASE WHEN session_token <> ? THEN 1 ELSE 0 END,
+ updated_at = ?`, sessionToken, next, storedTokenRejected, storedTokenRejected, now,
+					attempt.ErrorCode, attempt.ErrorMessage, sessionToken, now)
 			}
 			return r.completeOperation(ctx, record, attempt, `access_token = ?,
  session_token = CASE WHEN ? <> '' THEN ? ELSE session_token END,
@@ -145,10 +162,10 @@ func (r *Repository) recordedOperation(ctx context.Context, id, operation string
 	var item Attempt
 	var completed sql.NullInt64
 	err := r.db.QueryRowContext(ctx, `SELECT id, COALESCE(token_id, ''), target_label, operation, status,
- COALESCE(error_code, ''), COALESCE(error_message, ''), started_at, completed_at
+ COALESCE(error_code, ''), COALESCE(error_message, ''), started_at, completed_at, resume_credential_version
  FROM token_refresh_attempts WHERE operation_key = ? AND token_id = ? AND operation = ? LIMIT 1`, key, id, operation).
 		Scan(&item.ID, &item.TokenID, &item.TargetLabel, &item.Operation, &item.Status,
-			&item.ErrorCode, &item.ErrorMessage, &item.StartedAt, &completed)
+			&item.ErrorCode, &item.ErrorMessage, &item.StartedAt, &completed, &item.resumeCredentialVersion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Attempt{}, false, nil
 	}

@@ -99,4 +99,6 @@ type Attempt struct {
 	ErrorMessage string `json:"error_message,omitempty"`
 	StartedAt    int64  `json:"started_at"`
 	CompletedAt  *int64 `json:"completed_at,omitempty"`
+
+	resumeCredentialVersion int
 }

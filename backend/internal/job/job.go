@@ -188,11 +188,13 @@ func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route
 					continue
 				}
 			} else {
+				// Recovery clears started_at but preserves attempts and the item ID.
 				var blocking int
 				err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM job_items i JOIN jobs j ON j.id = i.job_id
                 WHERE i.target_id = ? AND j.target_kind = ? AND j.action = ?
                 AND j.state IN ('queued', 'running')
-                AND (i.state = 'running' OR (i.state = 'queued' AND j.created_by IS NOT NULL))`, target.ID, targetKind, action).Scan(&blocking)
+                AND (i.state = 'running' OR (i.state = 'queued' AND (j.created_by IS NOT NULL OR i.attempts > 0)))`,
+					target.ID, targetKind, action).Scan(&blocking)
 				if err != nil {
 					return Job{}, false, err
 				}
@@ -508,7 +510,7 @@ func (m *Manager) ActiveAutoItems(ctx context.Context, targetKind, action string
 func preemptAutoQueuedTx(ctx context.Context, tx *sql.Tx, targetID, targetKind, action string, now int64, affected map[string]struct{}) error {
 	rows, err := tx.QueryContext(ctx, `SELECT i.id, i.job_id FROM job_items i JOIN jobs j ON j.id = i.job_id
         WHERE i.target_id = ? AND j.target_kind = ? AND j.action = ?
-        AND j.created_by IS NULL AND i.state = 'queued' AND j.state IN ('queued', 'running')`, targetID, targetKind, action)
+        AND j.created_by IS NULL AND i.state = 'queued' AND i.attempts = 0 AND j.state IN ('queued', 'running')`, targetID, targetKind, action)
 	if err != nil {
 		return err
 	}
@@ -528,7 +530,7 @@ func preemptAutoQueuedTx(ctx context.Context, tx *sql.Tx, targetID, targetKind, 
 	}
 	rows.Close()
 	for _, ref := range refs {
-		if _, err := tx.ExecContext(ctx, `UPDATE job_items SET state = 'cancelled', completed_at = ? WHERE id = ? AND state = 'queued'`, now, ref.itemID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE job_items SET state = 'cancelled', completed_at = ? WHERE id = ? AND state = 'queued' AND attempts = 0`, now, ref.itemID); err != nil {
 			return err
 		}
 		affected[ref.jobID] = struct{}{}
