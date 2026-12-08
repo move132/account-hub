@@ -16,12 +16,14 @@ COPY --from=web-build /src/backend/internal/web/dist ./internal/web/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/account-hub ./cmd/account-hub
 
 FROM alpine:3.23
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata su-exec
 WORKDIR /app
 COPY --from=go-build /out/account-hub /app/account-hub
 RUN mkdir -p /app/data && chown -R 65532:65532 /app
-USER 65532:65532
+# Generate the entrypoint here (not COPY) to avoid Windows CRLF breaking the shebang.
+RUN printf '#!/bin/sh\nset -e\nchown -R 65532:65532 /app/data\nexec su-exec 65532:65532 /app/account-hub "$@"\n' > /app/entrypoint.sh \
+    && chmod +x /app/entrypoint.sh
 VOLUME ["/app/data"]
 EXPOSE 8500
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD wget -qO- http://127.0.0.1:8500/health/live >/dev/null || exit 1
-ENTRYPOINT ["/app/account-hub"]
+ENTRYPOINT ["/app/entrypoint.sh"]
