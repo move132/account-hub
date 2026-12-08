@@ -4,12 +4,14 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 )
 
 type WeComConfig struct {
 	Enabled bool
+	Mode    WeComMode
 	URL     string
 	ChatID  string
 }
@@ -129,14 +131,21 @@ func (d *Dispatcher) sendFailure(failure OperationFailure) {
 		d.logger.Warn("读取企业微信通知配置失败", "target_kind", failure.TargetKind, "operation", failure.Operation, "target_id", failure.TargetID, "error", err)
 		return
 	}
-	if !cfg.Enabled || cfg.URL == "" || cfg.ChatID == "" {
+	mode := cfg.Mode
+	if mode == "" {
+		mode = WeComModeWebhook
+	}
+	if !cfg.Enabled || strings.TrimSpace(cfg.URL) == "" {
+		return
+	}
+	if mode == WeComModeMCP && strings.TrimSpace(cfg.ChatID) == "" {
 		return
 	}
 	content := FormatOperationFailure(
 		failure.TargetKind, failure.Operation, failure.TargetLabel, failure.TargetID,
 		failure.ErrorCode, failure.ErrorMessage, failure.CompletedAt, d.client.Location(),
 	)
-	if err := d.client.SendMarkdown(notifyCtx, cfg.URL, cfg.ChatID, content); err != nil {
-		d.logger.Warn("账号操作失败企业微信通知发送失败", "target_kind", failure.TargetKind, "operation", failure.Operation, "target_id", failure.TargetID, "error", err)
+	if err := d.client.SendMarkdown(notifyCtx, mode, cfg.URL, cfg.ChatID, content); err != nil {
+		d.logger.Warn("账号操作失败企业微信通知发送失败", "mode", mode, "target_kind", failure.TargetKind, "operation", failure.Operation, "target_id", failure.TargetID, "error", err)
 	}
 }

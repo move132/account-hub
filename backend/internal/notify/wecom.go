@@ -13,9 +13,32 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
-const weComHost = "qyapi.weixin.qq.com"
+const (
+	weComHost                    = "qyapi.weixin.qq.com"
+	weComWebhookPath             = "/cgi-bin/webhook/send"
+	maxWeComWebhookMarkdownBytes = 4096
+)
+
+type WeComMode string
+
+const (
+	WeComModeWebhook WeComMode = "webhook"
+	WeComModeMCP     WeComMode = "mcp"
+)
+
+func ParseWeComMode(raw string) (WeComMode, error) {
+	switch WeComMode(strings.ToLower(strings.TrimSpace(raw))) {
+	case WeComModeWebhook:
+		return WeComModeWebhook, nil
+	case WeComModeMCP:
+		return WeComModeMCP, nil
+	default:
+		return "", errors.New("企业微信通知方式仅支持 webhook 或 mcp")
+	}
+}
 
 type WeComClient struct {
 	httpClient *http.Client
@@ -53,6 +76,50 @@ func ParseWeComEndpoint(rawURL string) (*url.URL, error) {
 	return endpoint, nil
 }
 
+func ParseWeComWebhookEndpoint(rawURL string) (*url.URL, error) {
+	endpoint, err := ParseWeComEndpoint(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if endpoint.Path != weComWebhookPath || strings.TrimSpace(endpoint.Query().Get("key")) == "" {
+		return nil, errors.New("企业微信 Webhook 地址必须为 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...")
+	}
+	return endpoint, nil
+}
+
+func ParseWeComMCPEndpoint(rawURL string) (*url.URL, error) {
+	endpoint, err := ParseWeComEndpoint(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if endpoint.Path == weComWebhookPath {
+		return nil, errors.New("企业微信 MCP 接口地址不能使用群机器人 Webhook 地址")
+	}
+	return endpoint, nil
+}
+
+func ValidateWeComConfig(mode WeComMode, rawURL, chatID string) error {
+	parsedMode, err := ParseWeComMode(string(mode))
+	if err != nil {
+		return err
+	}
+	switch parsedMode {
+	case WeComModeWebhook:
+		_, err = ParseWeComWebhookEndpoint(rawURL)
+		return err
+	case WeComModeMCP:
+		if _, err := ParseWeComMCPEndpoint(rawURL); err != nil {
+			return err
+		}
+		if strings.TrimSpace(chatID) == "" {
+			return errors.New("启用企业微信 MCP 通知时必须提供会话 ID (chat_id)")
+		}
+		return nil
+	default:
+		return errors.New("不支持的企业微信通知方式")
+	}
+}
+
 func isWeComEndpoint(endpoint *url.URL) bool {
 	return endpoint.Scheme == "https" && endpoint.User == nil && endpoint.Opaque == "" &&
 		(strings.EqualFold(endpoint.Host, weComHost) || strings.EqualFold(endpoint.Host, weComHost+":443"))
@@ -68,12 +135,66 @@ func checkWeComRedirect(req *http.Request, via []*http.Request) error {
 
 func (c *WeComClient) Location() *time.Location { return c.location }
 
-func (c *WeComClient) SendTest(ctx context.Context, endpoint, chatID string) error {
-	return c.SendMarkdown(ctx, endpoint, chatID, FormatTestMessage(time.Now(), c.location))
+func (c *WeComClient) SendTest(ctx context.Context, mode WeComMode, endpoint, chatID string) error {
+	return c.SendMarkdown(ctx, mode, endpoint, chatID, FormatTestMessage(time.Now(), c.location))
 }
 
-func (c *WeComClient) SendMarkdown(ctx context.Context, endpoint, chatID, content string) error {
-	parsed, err := ParseWeComEndpoint(endpoint)
+func (c *WeComClient) SendMarkdown(ctx context.Context, mode WeComMode, endpoint, chatID, content string) error {
+	parsedMode, err := ParseWeComMode(string(mode))
+	if err != nil {
+		return err
+	}
+	switch parsedMode {
+	case WeComModeWebhook:
+		return c.sendWebhookMarkdown(ctx, endpoint, content)
+	case WeComModeMCP:
+		return c.sendMCPMarkdown(ctx, endpoint, chatID, content)
+	default:
+		return errors.New("不支持的企业微信通知方式")
+	}
+}
+
+func (c *WeComClient) sendWebhookMarkdown(ctx context.Context, endpoint, content string) error {
+	parsed, err := ParseWeComWebhookEndpoint(endpoint)
+	if err != nil {
+		return err
+	}
+	payload := map[string]any{
+		"msgtype": "markdown",
+		"markdown": map[string]string{
+			"content": truncateUTF8Bytes(content, maxWeComWebhookMarkdownBytes),
+		},
+	}
+	rawBody, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("构造企业微信 Webhook 通知请求失败: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, parsed.String(), bytes.NewReader(rawBody))
+	if err != nil {
+		return errors.New("创建企业微信 Webhook 通知请求失败")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	return c.doWebhook(req)
+}
+
+func truncateUTF8Bytes(text string, limit int) string {
+	if limit <= 0 || len(text) <= limit {
+		return text
+	}
+	const suffix = "…"
+	if limit <= len(suffix) {
+		return ""
+	}
+	end := limit - len(suffix)
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return text[:end] + suffix
+}
+
+func (c *WeComClient) sendMCPMarkdown(ctx context.Context, endpoint, chatID, content string) error {
+	parsed, err := ParseWeComMCPEndpoint(endpoint)
 	if err != nil {
 		return err
 	}

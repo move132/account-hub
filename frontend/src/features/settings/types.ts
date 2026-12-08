@@ -1,5 +1,11 @@
 export type SettingValue = boolean | number | string;
 export type SettingGroupKey = "token" | "dreamina" | "network" | "notification";
+export type WeComNotifyMode = "webhook" | "mcp";
+
+export interface SettingOption {
+  value: string;
+  label: string;
+}
 
 export interface Setting {
   key: string;
@@ -10,6 +16,7 @@ export interface Setting {
   default_value: SettingValue;
   min?: number;
   max?: number;
+  options?: SettingOption[];
 }
 
 export interface ApiKeyView {

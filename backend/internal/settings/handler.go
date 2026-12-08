@@ -3,11 +3,13 @@ package settings
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"account-hub/internal/apikey"
 	"account-hub/internal/audit"
 	"account-hub/internal/auth"
+	"account-hub/internal/notify"
 	"account-hub/pkg/httpserver"
 )
 
@@ -27,7 +29,7 @@ type APIKeyManager interface {
 }
 
 type WeComTester interface {
-	SendTest(ctx context.Context, endpoint, chatID string) error
+	SendTest(ctx context.Context, mode notify.WeComMode, endpoint, chatID string) error
 }
 
 type apiKeyAction struct {
@@ -159,17 +161,26 @@ func (h *Handler) TestWeCom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		Mode   string `json:"mode"`
 		URL    string `json:"url"`
 		ChatID string `json:"chat_id"`
 	}
 	if !httpserver.DecodeJSON(w, r, &body) {
 		return
 	}
-	if err := ValidateWeComConfig(body.URL, body.ChatID); err != nil {
+	mode := notify.WeComMode(strings.TrimSpace(body.Mode))
+	if mode == "" {
+		if strings.TrimSpace(body.ChatID) != "" && !strings.Contains(body.URL, "/cgi-bin/webhook/send") {
+			mode = notify.WeComModeMCP
+		} else {
+			mode = notify.WeComModeWebhook
+		}
+	}
+	if err := ValidateWeComConfig(mode, body.URL, body.ChatID); err != nil {
 		httpserver.Error(w, r, http.StatusBadRequest, "INVALID_WECOM_CONFIG", err.Error(), nil)
 		return
 	}
-	if err := h.wecom.SendTest(r.Context(), body.URL, body.ChatID); err != nil {
+	if err := h.wecom.SendTest(r.Context(), mode, body.URL, body.ChatID); err != nil {
 		httpserver.Error(w, r, http.StatusBadGateway, "WECOM_TEST_FAILED", err.Error(), nil)
 		return
 	}

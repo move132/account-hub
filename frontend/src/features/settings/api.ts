@@ -1,5 +1,5 @@
 import { api, jsonBody } from "@/lib/api";
-import type { ApiKeySecret, ApiKeyView, CleanupResult, Setting, SettingValue } from "./types";
+import type { ApiKeySecret, ApiKeyView, CleanupResult, Setting, SettingValue, WeComNotifyMode } from "./types";
 
 const SETTINGS_PATH = "/api/v1/settings";
 
@@ -33,7 +33,7 @@ export async function cleanupHistory(before: number) {
   return data.result;
 }
 
-export function testWeComNotification(payload: { url: string; chat_id: string }) {
+export function testWeComNotification(payload: { mode: WeComNotifyMode; url: string; chat_id?: string }) {
   return api<{ sent: boolean }>("/api/v1/settings/wecom-test", {
     method: "POST",
     ...jsonBody(payload),

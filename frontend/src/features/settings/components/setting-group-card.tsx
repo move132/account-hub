@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Card, CardHeader, Field, Input, Switch } from "@/components/ui";
-import type { Setting, SettingGroupKey, SettingValue } from "../types";
+import { Card, CardHeader, Field, Input, Select, Switch } from "@/components/ui";
+import type { Setting, SettingGroupKey, SettingValue, WeComNotifyMode } from "../types";
 
 const groupMeta: Record<SettingGroupKey, { title: string; description: string }> = {
   token: { title: "GPT账号自动刷新", description: "控制 Session Token 刷新节奏" },
@@ -11,6 +11,10 @@ const groupMeta: Record<SettingGroupKey, { title: string; description: string }>
 
 const textFieldMeta: Record<string, { placeholder: string; hint?: string }> = {
   proxy_url: { placeholder: "http://127.0.0.1:7890", hint: "支持 HTTP、HTTPS 和 SOCKS5" },
+  wecom_webhook_url: {
+    placeholder: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
+    hint: "填写企业微信群机器人 Webhook 地址",
+  },
   wecom_notify_url: {
     placeholder: "https://qyapi.weixin.qq.com/mcp/v2/bot/msg?apikey=...",
     hint: "填写包含 apikey 参数的企业微信 MCP 通知地址",
@@ -44,6 +48,15 @@ export function SettingGroupCard({
 }) {
   const meta = groupMeta[group];
   const singleColumn = group === "network" || group === "notification";
+  const wecomMode: WeComNotifyMode = values.wecom_notify_mode === "mcp" ? "mcp" : "webhook";
+  const visibleItems = items.filter((item) => {
+    if (item.type === "boolean") return false;
+    if (group === "notification") {
+      if (item.key === "wecom_webhook_url" && wecomMode !== "webhook") return false;
+      if ((item.key === "wecom_notify_url" || item.key === "wecom_notify_chat_id") && wecomMode !== "mcp") return false;
+    }
+    return true;
+  });
   return (
     <Card className="min-w-0">
       <CardHeader
@@ -69,16 +82,14 @@ export function SettingGroupCard({
         }
       />
       <div className={singleColumn ? "grid gap-3 p-3 sm:p-4" : "grid grid-cols-3 gap-2 p-3 sm:gap-3 sm:p-4"}>
-        {items
-          .filter((item) => item.type !== "boolean")
-          .map((item) => (
-            <SettingControl
-              key={item.key}
-              item={item}
-              value={values[item.key]}
-              onChange={(value) => onChange(item.key, value)}
-            />
-          ))}
+        {visibleItems.map((item) => (
+          <SettingControl
+            key={item.key}
+            item={item}
+            value={values[item.key]}
+            onChange={(value) => onChange(item.key, value)}
+          />
+        ))}
         {footer}
       </div>
     </Card>
@@ -99,6 +110,19 @@ function SettingControl({
   const range = item.type === "integer" && item.max !== undefined ? `${item.min ?? 0}–${item.max}` : undefined;
   const label = presentation?.label ?? item.label;
 
+  if (item.options && item.options.length > 0) {
+    return (
+      <Field label={label} hint={textMeta?.hint}>
+        <Select
+          ariaLabel={label}
+          value={String(value ?? item.default_value ?? "")}
+          onValueChange={(next) => onChange(next)}
+          options={item.options}
+        />
+      </Field>
+    );
+  }
+
   return (
     <Field
       label={
@@ -116,7 +140,7 @@ function SettingControl({
       <div className="relative min-w-0">
         <Input
           name={item.key}
-          aria-label={item.label}
+          aria-label={label}
           autoComplete="off"
           type={item.type === "integer" ? "number" : "text"}
           min={item.min}

@@ -31,7 +31,63 @@ func (c *WeComClient) do(req *http.Request, id int64) error {
 		c.logger.Warn("企业微信通知响应失败", "status", resp.StatusCode, "error", err)
 		return err
 	}
-	c.logger.Info("企业微信通知发送成功", "elapsed_ms", time.Since(started).Milliseconds())
+	c.logger.Info("企业微信通知发送成功", "mode", WeComModeMCP, "elapsed_ms", time.Since(started).Milliseconds())
+	return nil
+}
+
+func (c *WeComClient) doWebhook(req *http.Request) error {
+	started := time.Now()
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		err = safeIOError("请求企业微信 Webhook 失败", err)
+		c.logger.Warn("企业微信通知发送失败", "mode", WeComModeWebhook, "elapsed_ms", time.Since(started).Milliseconds(), "error", err)
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("企业微信 Webhook 返回 HTTP %d", resp.StatusCode)
+	}
+	if err := parseWebhookResponse(resp.Body); err != nil {
+		c.logger.Warn("企业微信 Webhook 响应失败", "status", resp.StatusCode, "error", err)
+		return err
+	}
+	c.logger.Info("企业微信通知发送成功", "mode", WeComModeWebhook, "elapsed_ms", time.Since(started).Milliseconds())
+	return nil
+}
+
+type webhookResponse struct {
+	ErrCode *int   `json:"errcode"`
+	ErrMsg  string `json:"errmsg"`
+}
+
+func parseWebhookResponse(body io.Reader) error {
+	payload, err := io.ReadAll(io.LimitReader(body, maxWeComResponseBytes+1))
+	if err != nil {
+		return safeIOError("读取企业微信 Webhook 响应失败", err)
+	}
+	if len(payload) > maxWeComResponseBytes {
+		return errors.New("企业微信 Webhook 响应超过大小限制")
+	}
+	var resp webhookResponse
+	if err := json.Unmarshal(payload, &resp); err != nil {
+		return errors.New("解析企业微信 Webhook 响应失败")
+	}
+	if resp.ErrCode == nil {
+		return errors.New("企业微信 Webhook 响应缺少 errcode 字段")
+	}
+	if *resp.ErrCode != 0 {
+		msg := strings.TrimSpace(resp.ErrMsg)
+		if idx := strings.Index(msg, ", hint:"); idx >= 0 {
+			msg = strings.TrimSpace(msg[:idx])
+		}
+		if runes := []rune(msg); len(runes) > 120 {
+			msg = string(runes[:120]) + "…"
+		}
+		if msg != "" {
+			return fmt.Errorf("企业微信 Webhook 返回错误（%d）：%s", *resp.ErrCode, msg)
+		}
+		return fmt.Errorf("企业微信 Webhook 返回错误（%d）", *resp.ErrCode)
+	}
 	return nil
 }
 
@@ -184,7 +240,7 @@ func FormatOperationFailure(targetKind, operation, targetLabel, targetID, errorC
 	}
 	opLabel = markdownText.Replace(opLabel)
 	return fmt.Sprintf(
-		"### 账号%s失败\n 账号类型：`%s`\n 操作类型：`%s`\n 账号标识：`%s`\n 错误代码：`%s`\n 失败原因：`%s`\n 操作时间：`%s`",
+		"**账号%s失败**\n> 账号类型：%s\n> 操作类型：%s\n> 账号标识：%s\n> 错误代码：`%s`\n> 失败原因：`%s`\n> 操作时间：%s",
 		opLabel, kindLabel, opLabel, account, code, reason, at.In(loc).Format("2006-01-02 15:04:05"),
 	)
 }
@@ -194,7 +250,7 @@ func FormatTestMessage(at time.Time, loc *time.Location) string {
 		loc = time.Local
 	}
 	return fmt.Sprintf(
-		"### Account Hub 通知测试\n- **状态**：连接成功\n- **时间**：%s\n\n> 当账号检查或刷新失败时，将通过此通道发送告警通知。",
+		"**Account Hub 通知测试**\n> 状态：连接成功\n> 时间：%s\n> 说明：当账号检查或刷新失败时，将通过此通道发送告警通知。",
 		at.In(loc).Format("2006-01-02 15:04:05"),
 	)
 }

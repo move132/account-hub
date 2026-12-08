@@ -6,7 +6,7 @@ import { fetchSettings, testWeComNotification, updateSettings } from "./api";
 import { ApiKeySettings } from "./components/api-key-settings";
 import { HistoryCleanupCard } from "./components/history-cleanup-card";
 import { SettingGroupCard } from "./components/setting-group-card";
-import type { ApiKeyView, Setting, SettingGroupKey, SettingValue } from "./types";
+import type { ApiKeyView, Setting, SettingGroupKey, SettingValue, WeComNotifyMode } from "./types";
 
 const GROUPS: SettingGroupKey[] = ["token", "dreamina", "network", "notification"];
 
@@ -83,16 +83,28 @@ export function SettingsPage() {
     }
   };
 
+  const wecomMode: WeComNotifyMode = values.wecom_notify_mode === "mcp" ? "mcp" : "webhook";
+  const wecomWebhookUrl = String(values.wecom_webhook_url ?? "").trim();
+  const wecomMcpUrl = String(values.wecom_notify_url ?? "").trim();
+  const wecomChatId = String(values.wecom_notify_chat_id ?? "").trim();
+  const canTestWeCom = wecomMode === "webhook" ? Boolean(wecomWebhookUrl) : Boolean(wecomMcpUrl && wecomChatId);
+
   const sendWeComTest = async () => {
-    const url = String(values.wecom_notify_url ?? "").trim();
-    const chatId = String(values.wecom_notify_chat_id ?? "").trim();
-    if (!url || !chatId) {
-      notify("请先填写配置", "请输入企业微信接口地址和会话 ID 后再测试", "danger");
+    if (!canTestWeCom) {
+      notify(
+        "请先填写配置",
+        wecomMode === "webhook" ? "请输入企业微信 Webhook 地址后再测试" : "请输入企业微信接口地址和会话 ID 后再测试",
+        "danger",
+      );
       return;
     }
     setTestingWeCom(true);
     try {
-      await testWeComNotification({ url, chat_id: chatId });
+      await testWeComNotification({
+        mode: wecomMode,
+        url: wecomMode === "webhook" ? wecomWebhookUrl : wecomMcpUrl,
+        chat_id: wecomMode === "mcp" ? wecomChatId : "",
+      });
       notify("测试通知已发送", "请前往企业微信查看测试消息");
     } catch (error) {
       notify("测试发送失败", errorMessage(error), "danger");
@@ -142,14 +154,14 @@ export function SettingsPage() {
             footer={
               group === "notification" ? (
                 <div className="flex items-center justify-between gap-2 pt-1">
-                  <p className="text-xs text-app-subtle">使用当前输入框中的地址和会话 ID 发送测试消息</p>
+                  <p className="text-xs text-app-subtle">
+                    {wecomMode === "webhook"
+                      ? "使用当前输入框中的 Webhook 地址发送测试消息"
+                      : "使用当前输入框中的地址和会话 ID 发送测试消息"}
+                  </p>
                   <Button
                     size="sm"
-                    disabled={
-                      testingWeCom ||
-                      !String(values.wecom_notify_url ?? "").trim() ||
-                      !String(values.wecom_notify_chat_id ?? "").trim()
-                    }
+                    disabled={testingWeCom || !canTestWeCom}
                     onClick={() => void sendWeComTest()}
                   >
                     {testingWeCom ? "发送中…" : "发送测试通知"}
