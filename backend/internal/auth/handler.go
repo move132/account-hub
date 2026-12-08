@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"net"
 	"net/http"
 	"net/netip"
@@ -33,8 +34,10 @@ type attemptBucket struct {
 }
 
 type attemptLimiter struct {
-	mu      sync.Mutex
-	buckets map[string]attemptBucket
+	mu       sync.Mutex
+	buckets  map[string]attemptBucket
+	overflow []attemptBucket
+	now      func() time.Time
 }
 
 type Handler struct {
@@ -280,19 +283,45 @@ func clearCookies(w http.ResponseWriter, secure bool) {
 }
 
 const (
-	loginWindow       = 15 * time.Minute
-	maxAttemptBuckets = 1024 // Per limiter.
+	loginWindow            = 15 * time.Minute
+	maxAttemptBuckets      = 1024 // Per limiter.
+	fallbackAttemptBuckets = 256  // Bounded overflow slots when active buckets are full.
 )
+
+func (l *attemptLimiter) currentTime() time.Time {
+	if l.now != nil {
+		return l.now()
+	}
+	return time.Now()
+}
+
+func overflowBucketIndex(key string) int {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(key))
+	return int(h.Sum32() % fallbackAttemptBuckets)
+}
 
 func (l *attemptLimiter) rateLimited(key string, limit int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	bucket, ok := l.buckets[key]
-	if !ok {
+	now := l.currentTime()
+	if bucket, ok := l.buckets[key]; ok {
+		if now.Sub(bucket.WindowStart) > loginWindow {
+			delete(l.buckets, key)
+			return false
+		}
+		return bucket.Count >= limit
+	}
+	if len(l.overflow) == 0 {
 		return false
 	}
-	if time.Since(bucket.WindowStart) > loginWindow {
-		delete(l.buckets, key)
+	idx := overflowBucketIndex(key)
+	bucket := l.overflow[idx]
+	if bucket.Count == 0 {
+		return false
+	}
+	if now.Sub(bucket.WindowStart) > loginWindow {
+		l.overflow[idx] = attemptBucket{}
 		return false
 	}
 	return bucket.Count >= limit
@@ -301,24 +330,41 @@ func (l *attemptLimiter) rateLimited(key string, limit int) bool {
 func (l *attemptLimiter) recordFailure(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := time.Now()
-	bucket, exists := l.buckets[key]
-	if !exists && len(l.buckets) >= maxAttemptBuckets {
-		var oldestKey string
-		var oldest time.Time
+	now := l.currentTime()
+	if bucket, exists := l.buckets[key]; exists {
+		if now.Sub(bucket.WindowStart) > loginWindow {
+			bucket = attemptBucket{WindowStart: now}
+		}
+		bucket.Count++
+		l.buckets[key] = bucket
+		return
+	}
+	if len(l.buckets) >= maxAttemptBuckets {
 		for k, b := range l.buckets {
 			if now.Sub(b.WindowStart) > loginWindow {
 				delete(l.buckets, k)
-			} else if oldest.IsZero() || b.WindowStart.Before(oldest) {
-				oldestKey, oldest = k, b.WindowStart
 			}
 		}
 		if len(l.buckets) >= maxAttemptBuckets {
-			delete(l.buckets, oldestKey)
+			if l.overflow == nil {
+				l.overflow = make([]attemptBucket, fallbackAttemptBuckets)
+			}
+			idx := overflowBucketIndex(key)
+			bucket := l.overflow[idx]
+			if bucket.Count == 0 || now.Sub(bucket.WindowStart) > loginWindow {
+				bucket = attemptBucket{WindowStart: now}
+			}
+			bucket.Count++
+			l.overflow[idx] = bucket
+			return
 		}
 	}
-	if !exists || now.Sub(bucket.WindowStart) > loginWindow {
-		bucket = attemptBucket{WindowStart: now}
+	bucket := attemptBucket{WindowStart: now}
+	if len(l.overflow) > 0 {
+		idx := overflowBucketIndex(key)
+		if fallback := l.overflow[idx]; fallback.Count > 0 && now.Sub(fallback.WindowStart) <= loginWindow {
+			bucket = fallback
+		}
 	}
 	bucket.Count++
 	if l.buckets == nil {
