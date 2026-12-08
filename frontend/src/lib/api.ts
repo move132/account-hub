@@ -68,7 +68,16 @@ function request(path: string, init: RequestInit): Promise<Response> {
 
 export async function api<T = Record<string, unknown>>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await request(path, init)
-  const envelope = (await response.json()) as Envelope<T>
+  const text = await response.text()
+  let envelope: Envelope<T> | null = null
+  try {
+    envelope = JSON.parse(text) as Envelope<T>
+  } catch {
+    envelope = null
+  }
+  if (!envelope || typeof envelope.success !== "boolean") {
+    throw new Error(`服务器响应异常（HTTP ${response.status}），请稍后重试`)
+  }
   if (!response.ok || !envelope.success) throw new ApiError(envelope)
   return envelope.data
 }
