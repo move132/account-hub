@@ -6,6 +6,7 @@ import Info from "lucide-react/dist/esm/icons/info.mjs";
 import TriangleAlert from "lucide-react/dist/esm/icons/triangle-alert.mjs";
 import X from "lucide-react/dist/esm/icons/x.mjs";
 import { cn } from "@/lib/cn";
+import { TOAST_DURATION_MS, ToastTimerController } from "./toast-timer";
 
 const internalIdPattern = /(?:\s*·\s*)?(?:req|job)_[a-z0-9_-]+/gi;
 
@@ -59,11 +60,35 @@ const ToastContext = createContext<ToastValue | null>(null);
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<Notice[]>([]);
   const nextId = useRef(0);
+  const autoDismissTimers = useRef(new ToastTimerController());
   const removeTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
 
-  useEffect(() => () => {
-    removeTimers.current.forEach(clearTimeout);
-    removeTimers.current.clear();
+  useEffect(() => {
+    const timers = autoDismissTimers.current;
+    const handleResumeAll = () => timers.resumeAll();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") timers.resumeAll();
+    };
+    window.addEventListener("blur", handleResumeAll);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("blur", handleResumeAll);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      timers.clear();
+      removeTimers.current.forEach(clearTimeout);
+      removeTimers.current.clear();
+    };
+  }, []);
+
+  const dismiss = useCallback((id: number) => {
+    autoDismissTimers.current.cancel(id);
+    if (removeTimers.current.has(id)) return;
+    setNotices((current) => current.map((notice) => (notice.id === id ? { ...notice, open: false } : notice)));
+    const timer = setTimeout(() => {
+      setNotices((current) => current.filter((notice) => notice.id !== id));
+      removeTimers.current.delete(id);
+    }, removeDelay);
+    removeTimers.current.set(id, timer);
   }, []);
 
   const notify = useCallback((title: string, description?: string, tone: ToastTone = "success") => {
@@ -76,22 +101,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       open: true,
     };
     setNotices((current) => [notice, ...current]);
-  }, []);
-
-  const dismiss = useCallback((id: number) => {
-    if (removeTimers.current.has(id)) return;
-    setNotices((current) => current.map((notice) => (notice.id === id ? { ...notice, open: false } : notice)));
-    const timer = setTimeout(() => {
-      setNotices((current) => current.filter((notice) => notice.id !== id));
-      removeTimers.current.delete(id);
-    }, removeDelay);
-    removeTimers.current.set(id, timer);
-  }, []);
+    autoDismissTimers.current.start(notice.id, TOAST_DURATION_MS[tone], () => dismiss(notice.id));
+  }, [dismiss]);
 
   const value = useMemo(() => ({ notify }), [notify]);
 
   return (
-    <Toast.Provider label="通知" duration={3000} swipeDirection="right" swipeThreshold={48}>
+    <Toast.Provider label="通知" duration={Infinity} swipeDirection="right" swipeThreshold={48}>
       <ToastContext.Provider value={value}>{children}</ToastContext.Provider>
       {notices.map((notice) => {
         const styles = toneStyles[notice.tone];
@@ -102,6 +118,25 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             type={notice.tone === "danger" || notice.tone === "warning" ? "foreground" : "background"}
             onOpenChange={(open) => {
               if (!open) dismiss(notice.id);
+            }}
+            onPointerEnter={(event) => {
+              if (event.pointerType === "mouse") {
+                autoDismissTimers.current.pause(notice.id, { respectHoverGuard: true });
+              }
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === "mouse") {
+                autoDismissTimers.current.resume(notice.id);
+              }
+            }}
+            onPointerCancel={() => {
+              autoDismissTimers.current.resume(notice.id);
+            }}
+            onSwipeStart={() => {
+              autoDismissTimers.current.pause(notice.id);
+            }}
+            onSwipeCancel={() => {
+              autoDismissTimers.current.resume(notice.id);
             }}
             className={cn(
               "toast-root pointer-events-auto relative grid w-fit min-w-[min(15rem,100%)] max-w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 overflow-hidden rounded-lg border border-l-[3px] bg-app-surface p-3 shadow-xl",
