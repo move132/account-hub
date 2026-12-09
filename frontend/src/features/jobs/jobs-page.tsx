@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Eye from "lucide-react/dist/esm/icons/eye.mjs";
 import Trash2 from "lucide-react/dist/esm/icons/trash-2.mjs";
 import {
@@ -25,7 +25,7 @@ import { operationLabel, resultStatusLabel, resultStatusTone, targetKindLabel } 
 import { useToast } from "@/providers/toast-provider";
 import { cancelJob, deleteJob, deleteJobs, fetchJob, fetchJobs } from "./api";
 import { JobDetailDialog } from "./components/job-detail-dialog";
-import { canDeleteJob, isJobActive, jobProcessed, type JobView } from "./types";
+import { accountPath, canDeleteJob, isJobActive, jobProcessed, type JobView } from "./types";
 
 const targetKindOptions = [
   { value: "all", label: "全部类型" },
@@ -231,6 +231,32 @@ export function JobsPage() {
         ),
       },
       {
+        key: "email",
+        header: "邮箱",
+        render: (job) => {
+          if (job.total !== 1 || !job.target_label) {
+            return <span className="text-xs text-app-subtle">—</span>;
+          }
+          const path = accountPath(job.target_kind, job.target_id);
+          if (!path) {
+            return (
+              <span className="block max-w-60 truncate text-xs" title={job.target_label}>
+                {job.target_label}
+              </span>
+            );
+          }
+          return (
+            <Link
+              className="block max-w-60 truncate text-xs font-medium hover:text-app-primary"
+              title={job.target_label}
+              to={path}
+            >
+              {job.target_label}
+            </Link>
+          );
+        },
+      },
+      {
         key: "state",
         header: "状态",
         render: (job) => <Badge tone={resultStatusTone(job.state)}>{resultStatusLabel(job.state)}</Badge>,
@@ -255,7 +281,7 @@ export function JobsPage() {
         key: "counts",
         header: "结果",
         render: (job) => (
-          <div className="flex gap-3 text-xs">
+          <div className="flex gap-3 whitespace-nowrap text-xs">
             <span className="text-app-success">成功 {job.succeeded}</span>
             <span className="text-app-danger">失败 {job.failed}</span>
             <span className="text-app-subtle">等待 {job.pending + job.running}</span>
@@ -265,7 +291,7 @@ export function JobsPage() {
       {
         key: "time",
         header: "创建时间",
-        render: (job) => <span className="text-xs text-app-subtle">{formatDateTime(job.created_at)}</span>,
+        render: (job) => <span className="whitespace-nowrap text-xs text-app-subtle">{formatDateTime(job.created_at)}</span>,
       },
       {
         key: "actions",

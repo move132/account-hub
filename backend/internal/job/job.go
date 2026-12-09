@@ -41,6 +41,8 @@ type Job struct {
 	CreatedAt       int64  `json:"created_at"`
 	StartedAt       *int64 `json:"started_at,omitempty"`
 	CompletedAt     *int64 `json:"completed_at,omitempty"`
+	TargetID        string `json:"target_id,omitempty"`
+	TargetLabel     string `json:"target_label,omitempty"`
 	Items           []Item `json:"items,omitempty"`
 }
 
@@ -301,6 +303,10 @@ func (m *Manager) Get(ctx context.Context, id string) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
+	if result.Total == 1 && len(result.Items) == 1 {
+		result.TargetID = result.Items[0].TargetID
+		result.TargetLabel = result.Items[0].TargetLabel
+	}
 	return result, nil
 }
 
@@ -376,7 +382,13 @@ func (m *Manager) List(ctx context.Context, filter ListFilter) ([]Job, int, erro
 		}
 		result = append(result, item)
 	}
-	return result, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	if err := m.fillSingleTargets(ctx, result); err != nil {
+		return nil, 0, err
+	}
+	return result, total, nil
 }
 
 // Replay is intentionally called before resolving current target state. A
@@ -400,18 +412,23 @@ func (m *Manager) Replay(ctx context.Context, actor, route, key, hash string) (J
 	return result, true, err
 }
 
-func (m *Manager) items(ctx context.Context, jobID, targetKind string) ([]Item, error) {
-	labelExpr := "i.target_label"
-	joinClause := ""
+func itemTargetSource(targetKind string) (idExpr, labelExpr, joinClause string) {
 	switch targetKind {
 	case "token":
-		labelExpr = "CASE WHEN COALESCE(t.email, '') <> '' THEN t.email WHEN COALESCE(t.name, '') <> '' THEN t.name ELSE i.target_label END"
-		joinClause = "LEFT JOIN tokens t ON t.id = i.target_id"
+		return "COALESCE(t.id, '')",
+			"CASE WHEN COALESCE(t.email, '') <> '' THEN t.email WHEN COALESCE(t.name, '') <> '' THEN t.name ELSE i.target_label END",
+			"LEFT JOIN tokens t ON t.id = i.target_id"
 	case "dreamina":
-		labelExpr = "CASE WHEN COALESCE(d.email, '') <> '' THEN d.email ELSE i.target_label END"
-		joinClause = "LEFT JOIN dreamina_accounts d ON d.id = i.target_id"
+		return "COALESCE(d.id, '')",
+			"CASE WHEN COALESCE(d.email, '') <> '' THEN d.email ELSE i.target_label END",
+			"LEFT JOIN dreamina_accounts d ON d.id = i.target_id"
 	}
-	query := `SELECT i.id, i.job_id, COALESCE(i.target_id, ''), ` + labelExpr + `, i.payload_json,
+	return "COALESCE(i.target_id, '')", "i.target_label", ""
+}
+
+func (m *Manager) items(ctx context.Context, jobID, targetKind string) ([]Item, error) {
+	idExpr, labelExpr, joinClause := itemTargetSource(targetKind)
+	query := `SELECT i.id, i.job_id, ` + idExpr + `, ` + labelExpr + `, i.payload_json,
         i.state, i.attempts, COALESCE(i.error_code, ''), COALESCE(i.error_message, ''), i.started_at, i.completed_at
         FROM job_items i ` + joinClause + ` WHERE i.job_id = ? ORDER BY i.rowid`
 	rows, err := m.db.QueryContext(ctx, query, jobID)
@@ -436,6 +453,55 @@ func (m *Manager) items(ctx context.Context, jobID, targetKind string) ([]Item, 
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func (m *Manager) fillSingleTargets(ctx context.Context, jobs []Job) error {
+	type targetSummary struct{ id, label string }
+	byKind := make(map[string][]int)
+	for index := range jobs {
+		if jobs[index].Total == 1 {
+			byKind[jobs[index].TargetKind] = append(byKind[jobs[index].TargetKind], index)
+		}
+	}
+	for kind, indexes := range byKind {
+		idExpr, labelExpr, joinClause := itemTargetSource(kind)
+		targets := make(map[string]targetSummary, len(indexes))
+		for start := 0; start < len(indexes); start += 400 {
+			batch := indexes[start:min(start+400, len(indexes))]
+			args := make([]any, len(batch))
+			for i, index := range batch {
+				args[i] = jobs[index].ID
+			}
+			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
+			rows, err := m.db.QueryContext(ctx, `SELECT i.job_id, `+idExpr+`, `+labelExpr+` FROM job_items i `+joinClause+
+				` WHERE i.job_id IN (`+placeholders+`) ORDER BY i.rowid`, args...)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var jobID string
+				var summary targetSummary
+				if err := rows.Scan(&jobID, &summary.id, &summary.label); err != nil {
+					rows.Close()
+					return err
+				}
+				if _, exists := targets[jobID]; !exists {
+					targets[jobID] = summary
+				}
+			}
+			err = rows.Err()
+			rows.Close()
+			if err != nil {
+				return err
+			}
+		}
+		for _, index := range indexes {
+			summary := targets[jobs[index].ID]
+			jobs[index].TargetID = summary.id
+			jobs[index].TargetLabel = summary.label
+		}
+	}
+	return nil
 }
 
 func (m *Manager) Delete(ctx context.Context, id string) error {

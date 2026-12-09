@@ -20,6 +20,8 @@ export interface JobView {
   cancelled: number;
   created_at: number;
   completed_at?: number;
+  target_id?: string;
+  target_label?: string;
   items?: JobItem[];
 }
 

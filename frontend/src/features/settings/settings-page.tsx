@@ -8,7 +8,7 @@ import { HistoryCleanupCard } from "./components/history-cleanup-card";
 import { SettingGroupCard } from "./components/setting-group-card";
 import type { ApiKeyView, Setting, SettingGroupKey, SettingValue, WeComNotifyMode } from "./types";
 
-const GROUPS: SettingGroupKey[] = ["token", "dreamina", "network", "notification"];
+const TOP_GROUPS: SettingGroupKey[] = ["token", "dreamina", "network"];
 
 const toValues = (settings: Setting[]) => Object.fromEntries(settings.map((item) => [item.key, item.value]));
 
@@ -144,34 +144,40 @@ export function SettingsPage() {
         <div className="min-w-0 lg:col-span-2">
           <ApiKeySettings keys={apiKeys} onKeysChange={setApiKeys} />
         </div>
-        {GROUPS.map((group) => (
+        {TOP_GROUPS.map((group) => (
           <SettingGroupCard
             key={group}
             group={group}
             items={grouped[group]}
             values={values}
             onChange={change}
-            footer={
-              group === "notification" ? (
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <p className="text-xs text-app-subtle">
-                    {wecomMode === "webhook"
-                      ? "使用当前输入框中的 Webhook 地址发送测试消息"
-                      : "使用当前输入框中的地址和会话 ID 发送测试消息"}
-                  </p>
-                  <Button
-                    size="sm"
-                    disabled={testingWeCom || !canTestWeCom}
-                    onClick={() => void sendWeComTest()}
-                  >
-                    {testingWeCom ? "发送中…" : "发送测试通知"}
-                  </Button>
-                </div>
-              ) : undefined
-            }
           />
         ))}
         <HistoryCleanupCard />
+        <div className="min-w-0 lg:col-span-2">
+          <SettingGroupCard
+            group="notification"
+            items={grouped.notification}
+            values={values}
+            onChange={change}
+            footer={
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <p className="text-xs text-app-subtle">
+                  {wecomMode === "webhook"
+                    ? "使用当前输入框中的 Webhook 地址发送测试消息"
+                    : "使用当前输入框中的地址和会话 ID 发送测试消息"}
+                </p>
+                <Button
+                  size="sm"
+                  disabled={testingWeCom || !canTestWeCom}
+                  onClick={() => void sendWeComTest()}
+                >
+                  {testingWeCom ? "发送中…" : "发送测试通知"}
+                </Button>
+              </div>
+            }
+          />
+        </div>
       </div>
     </>
   );
