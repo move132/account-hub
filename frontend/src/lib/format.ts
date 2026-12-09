@@ -22,6 +22,14 @@ export function formatMonthDay(value: ConfigType): string {
   return toShanghai(value).format("MM-DD");
 }
 
+export function formatHourMinute(value: ConfigType): string {
+  return toShanghai(value).format("HH:mm");
+}
+
+export function formatMonthDayHour(value: ConfigType): string {
+  return toShanghai(value).format("MM-DD HH:mm");
+}
+
 export function formatIsoDateTime(value: ConfigType): string {
   const parsed = dayjs(value);
   return parsed.isValid() ? parsed.toISOString() : "";

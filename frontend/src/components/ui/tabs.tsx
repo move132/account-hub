@@ -62,19 +62,26 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   options,
+  variant = "default",
   className,
 }: {
   ariaLabel: string;
   value: T;
   onChange: (value: T) => void;
   options: ReadonlyArray<SegmentedOption<T>>;
+  variant?: "default" | "pill";
   className?: string;
 }) {
+  const isPill = variant === "pill";
   return (
     <div
       role="group"
       aria-label={ariaLabel}
-      className={cn("inline-flex gap-0.5 rounded-md border border-app-border/70 bg-app-muted p-0.5", className)}
+      className={cn(
+        "inline-flex items-center gap-0.5 border bg-app-muted p-0.5",
+        isPill ? "rounded-lg border-app-border/60" : "rounded-md border-app-border/70",
+        className,
+      )}
     >
       {options.map((option) => {
         const active = value === option.value;
@@ -87,8 +94,18 @@ export function SegmentedControl<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(option.value)}
             className={cn(
-              "!h-6 min-w-11 !rounded !border-0 !px-2.5 !text-xs",
-              active ? "!bg-app-surface !text-app-primary shadow-sm" : "text-app-subtle",
+              "cursor-pointer !border-0 !text-xs",
+              isPill
+                ? cn(
+                    "!h-7 min-w-12 !rounded-md !px-3",
+                    active
+                      ? "!bg-app-surface !text-app-foreground shadow-sm ring-1 ring-app-border/50 dark:!bg-app-hover dark:ring-app-border/80"
+                      : "text-app-subtle hover:!bg-transparent hover:text-app-foreground",
+                  )
+                : cn(
+                    "!h-6 min-w-11 !rounded !px-2.5",
+                    active ? "!bg-app-surface !text-app-primary shadow-sm" : "text-app-subtle",
+                  ),
             )}
           >
             {option.label}

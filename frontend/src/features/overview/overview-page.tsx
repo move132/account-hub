@@ -1,33 +1,72 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Activity from "lucide-react/dist/esm/icons/activity.mjs";
 import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw.mjs";
-import { Button, Card, Spinner, cn } from "@/components/ui";
+import { Button, Card, SegmentedControl, Spinner, cn, type SegmentedOption } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { formatTimeOfDay } from "@/lib/format";
 import { fetchJobStats, fetchOverview } from "./api";
 import { ProviderSummary } from "./components/provider-summary";
 import { JobStatsChart } from "./components/job-stats-chart";
-import type { JobStatsData, OverviewData } from "./types";
+import type { JobStatsData, JobStatsRange, OverviewData } from "./types";
 
 const UPDATE_INTERVAL = 30_000;
 
+const rangeOptions: ReadonlyArray<SegmentedOption<JobStatsRange>> = [
+  { value: "24h", label: "24 小时" },
+  { value: "7d", label: "7 天" },
+  { value: "30d", label: "30 天" },
+];
+
+const rangeSubtitle: Record<JobStatsRange, string> = {
+  "24h": "近 24 小时每小时执行量，左柱 GPT / 右柱即梦，按动作堆叠",
+  "7d": "近 7 天每日执行量，左柱 GPT / 右柱即梦，按动作堆叠",
+  "30d": "近 30 天每日执行量，左柱 GPT / 右柱即梦，按动作堆叠",
+};
+
 export function OverviewPage() {
+  const [range, setRange] = useState<JobStatsRange>("30d");
   const [stats, setStats] = useState<JobStatsData | null>(null);
   const [data, setData] = useState<OverviewData | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [statsLoading, setStatsLoading] = useState(false);
   const [overviewError, setOverviewError] = useState("");
   const [statsError, setStatsError] = useState("");
-  const controller = useRef<AbortController | null>(null);
+  const rangeRef = useRef<JobStatsRange>(range);
+  const overviewController = useRef<AbortController | null>(null);
+  const statsController = useRef<AbortController | null>(null);
+
+  const loadStats = useCallback(async (targetRange: JobStatsRange) => {
+    statsController.current?.abort();
+    const request = new AbortController();
+    statsController.current = request;
+    setStatsLoading(true);
+    try {
+      const nextStats = await fetchJobStats(targetRange, request.signal);
+      if (!request.signal.aborted) {
+        setStats(nextStats);
+        setStatsError("");
+      }
+    } catch (error) {
+      if (!request.signal.aborted) {
+        setStatsError(errorMessage(error));
+      }
+    } finally {
+      if (!request.signal.aborted) {
+        setStatsLoading(false);
+        statsController.current = null;
+      }
+    }
+  }, []);
 
   const load = useCallback(async () => {
-    controller.current?.abort();
+    overviewController.current?.abort();
     const request = new AbortController();
-    controller.current = request;
+    overviewController.current = request;
     setRefreshing(true);
     try {
-      const [overviewResult, statsResult] = await Promise.allSettled([
+      const [overviewResult] = await Promise.allSettled([
         fetchOverview(request.signal),
-        fetchJobStats(request.signal),
+        loadStats(rangeRef.current),
       ]);
       if (!request.signal.aborted) {
         if (overviewResult.status === "fulfilled") {
@@ -36,30 +75,37 @@ export function OverviewPage() {
         } else {
           setOverviewError(errorMessage(overviewResult.reason));
         }
-        if (statsResult.status === "fulfilled") {
-          setStats(statsResult.value);
-          setStatsError("");
-        } else {
-          setStatsError(errorMessage(statsResult.reason));
-        }
       }
     } finally {
       if (!request.signal.aborted) {
         setRefreshing(false);
-        controller.current = null;
+        overviewController.current = null;
       }
     }
-  }, []);
+  }, [loadStats]);
+
+  const handleRangeChange = useCallback(
+    (nextRange: JobStatsRange) => {
+      if (nextRange === rangeRef.current) return;
+      rangeRef.current = nextRange;
+      setRange(nextRange);
+      void loadStats(nextRange);
+    },
+    [loadStats],
+  );
 
   useEffect(() => {
     void load();
     const refreshVisible = () => {
-      if (document.visibilityState === "visible" && !controller.current) void load();
+      if (document.visibilityState === "visible" && !overviewController.current && !statsController.current) {
+        void load();
+      }
     };
     const timer = setInterval(refreshVisible, UPDATE_INTERVAL);
     document.addEventListener("visibilitychange", refreshVisible);
     return () => {
-      controller.current?.abort();
+      overviewController.current?.abort();
+      statsController.current?.abort();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", refreshVisible);
     };
@@ -84,7 +130,7 @@ export function OverviewPage() {
               {data ? `更新于 ${formatTimeOfDay(data.as_of)}` : overviewError && !refreshing ? "尚未获取数据" : "正在获取数据…"}
             </p>
           </div>
-          <p className="mt-1 text-sm text-app-subtle">查看 GPT 与即梦账号统计及每日任务执行数据</p>
+          <p className="mt-1 text-sm text-app-subtle">查看 GPT 与即梦账号统计及任务执行数据</p>
         </div>
         <Button disabled={refreshing} onClick={() => void load()}>
           <RefreshCw
@@ -103,7 +149,7 @@ export function OverviewPage() {
       )}
 
       {data ? (
-        <div className="grid items-start gap-3 lg:grid-cols-2">
+        <div className="space-y-4">
           <ProviderSummary provider="tokens" summary={data.tokens} />
           <ProviderSummary provider="dreamina" summary={data.dreamina} />
         </div>
@@ -117,19 +163,28 @@ export function OverviewPage() {
         </Card>
       )}
 
-      <Card className="mt-3 p-3 sm:p-4">
+      <Card className="mt-4 p-3 sm:p-4">
         <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold">
               <Activity aria-hidden="true" className="size-[13px] text-app-primary" />
               任务统计
             </h2>
-            <p className="mt-0.5 text-[10px] text-app-subtle">近 30 天每日执行量，左柱 GPT / 右柱即梦，按动作堆叠</p>
+            <p className="mt-0.5 text-[10px] text-app-subtle">{rangeSubtitle[range]}</p>
           </div>
+          <SegmentedControl
+            ariaLabel="任务统计时间范围"
+            variant="pill"
+            value={range}
+            onChange={handleRangeChange}
+            options={rangeOptions}
+          />
         </div>
         {stats ? (
-          <JobStatsChart days={stats.days} />
-        ) : refreshing || !statsError ? (
+          <div className={cn("transition-opacity", statsLoading && stats.range !== range && "opacity-60")}>
+            <JobStatsChart days={stats.days} range={stats.range} granularity={stats.granularity} />
+          </div>
+        ) : statsLoading || refreshing || !statsError ? (
           <div className="grid h-44 place-items-center sm:h-52">
             <Spinner label="加载任务统计" />
           </div>

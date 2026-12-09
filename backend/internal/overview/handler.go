@@ -53,10 +53,31 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 const (
-	dayMillis = 86_400_000
-	// Asia/Shanghai is fixed UTC+8 without DST, so day bucketing is plain arithmetic.
-	shanghaiOffset = 8 * 3_600_000
+	hourMillis = 3_600_000
+	dayMillis  = 86_400_000
+	// Asia/Shanghai is fixed UTC+8 without DST, so hour/day bucketing is plain arithmetic.
+	shanghaiOffset = 8 * hourMillis
 )
+
+type statsRangeSpec struct {
+	name         string
+	granularity  string
+	bucketMillis int64
+	buckets      int
+}
+
+func resolveStatsRange(raw string) (statsRangeSpec, bool) {
+	switch raw {
+	case "24h":
+		return statsRangeSpec{name: "24h", granularity: "hour", bucketMillis: hourMillis, buckets: 24}, true
+	case "7d":
+		return statsRangeSpec{name: "7d", granularity: "day", bucketMillis: dayMillis, buckets: 7}, true
+	case "", "30d":
+		return statsRangeSpec{name: "30d", granularity: "day", bucketMillis: dayMillis, buckets: 30}, true
+	default:
+		return statsRangeSpec{}, false
+	}
+}
 
 type groupStats struct {
 	TargetKind string `json:"target_kind"`
@@ -74,25 +95,29 @@ type dayStats struct {
 }
 
 func (h *Handler) JobStats(w http.ResponseWriter, r *http.Request) {
-	const days = 30
+	spec, ok := resolveStatsRange(r.URL.Query().Get("range"))
+	if !ok {
+		httpserver.Error(w, r, http.StatusBadRequest, "INVALID_RANGE", "统计时间范围仅支持 24h、7d 或 30d", nil)
+		return
+	}
 	now := h.now().UTC().UnixMilli()
-	today := (now + shanghaiOffset) / dayMillis
-	first := today - int64(days) + 1
-	startMillis := first*dayMillis - shanghaiOffset
-	endMillis := (today+1)*dayMillis - shanghaiOffset
+	current := (now + shanghaiOffset) / spec.bucketMillis
+	first := current - int64(spec.buckets) + 1
+	startMillis := first*spec.bucketMillis - shanghaiOffset
+	endMillis := (current+1)*spec.bucketMillis - shanghaiOffset
 	rows, err := h.db.QueryContext(r.Context(),
 		"SELECT (created_at + ?) / ? AS bucket, target_kind, action, COUNT(*), "+
 			"COALESCE(SUM(succeeded), 0), COALESCE(SUM(failed), 0), COALESCE(SUM(cancelled), 0), "+
 			"COALESCE(SUM(pending + running), 0) "+
 			"FROM jobs WHERE created_at >= ? AND created_at < ? "+
 			"GROUP BY bucket, target_kind, action ORDER BY bucket, target_kind, action",
-		shanghaiOffset, dayMillis, startMillis, endMillis)
+		shanghaiOffset, spec.bucketMillis, startMillis, endMillis)
 	if err != nil {
 		httpserver.ReportError(w, r, err, "JOB_STATS_FAILED", "读取任务统计失败")
 		return
 	}
 	defer rows.Close()
-	byDay := make(map[int64][]groupStats, days)
+	byBucket := make(map[int64][]groupStats, spec.buckets)
 	for rows.Next() {
 		var bucket int64
 		var item groupStats
@@ -100,20 +125,24 @@ func (h *Handler) JobStats(w http.ResponseWriter, r *http.Request) {
 			httpserver.ReportError(w, r, err, "JOB_STATS_FAILED", "读取任务统计失败")
 			return
 		}
-		byDay[bucket] = append(byDay[bucket], item)
+		byBucket[bucket] = append(byBucket[bucket], item)
 	}
 	if err := rows.Err(); err != nil {
 		httpserver.ReportError(w, r, err, "JOB_STATS_FAILED", "读取任务统计失败")
 		return
 	}
-	series := make([]dayStats, 0, days)
-	for bucket := first; bucket <= today; bucket++ {
-		groups := byDay[bucket]
+	series := make([]dayStats, 0, spec.buckets)
+	for bucket := first; bucket <= current; bucket++ {
+		groups := byBucket[bucket]
 		if groups == nil {
 			groups = []groupStats{}
 		}
-		series = append(series, dayStats{Day: bucket*dayMillis - shanghaiOffset, Groups: groups})
+		series = append(series, dayStats{Day: bucket*spec.bucketMillis - shanghaiOffset, Groups: groups})
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpserver.Write(w, http.StatusOK, map[string]any{"days": series}, "查询成功")
+	httpserver.Write(w, http.StatusOK, map[string]any{
+		"range":       spec.name,
+		"granularity": spec.granularity,
+		"days":        series,
+	}, "查询成功")
 }

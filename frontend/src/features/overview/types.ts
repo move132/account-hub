@@ -7,6 +7,9 @@ export interface OverviewData {
   as_of: number;
 }
 
+export type JobStatsRange = "24h" | "7d" | "30d";
+export type JobStatsGranularity = "hour" | "day";
+
 export interface JobGroupStats {
   target_kind: "token" | "dreamina";
   action: string;
@@ -21,5 +24,7 @@ export interface JobDayStats {
   groups: JobGroupStats[];
 }
 export interface JobStatsData {
+  range: JobStatsRange;
+  granularity: JobStatsGranularity;
   days: JobDayStats[];
 }

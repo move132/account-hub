@@ -1,7 +1,13 @@
 import { useId, useMemo } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { formatMonthDay } from "@/lib/format";
-import type { JobDayStats, JobGroupStats } from "../types";
+import { formatHourMinute, formatMonthDay, formatMonthDayHour } from "@/lib/format";
+import type { JobDayStats, JobGroupStats, JobStatsGranularity, JobStatsRange } from "../types";
+
+const rangeTextMap: Record<JobStatsRange, string> = {
+  "24h": "近 24 小时",
+  "7d": "近 7 天",
+  "30d": "近 30 天",
+};
 
 const actions = [
   { key: "import", label: "导入", color: "--info", className: "bg-app-info" },
@@ -27,13 +33,21 @@ function sortGroups(groups: JobGroupStats[]) {
   });
 }
 
-function ChartTooltip({ active, payload }: { active?: boolean; payload?: Array<{ payload: Record<string, unknown> }> }) {
+function ChartTooltip({
+  active,
+  payload,
+  granularity,
+}: {
+  active?: boolean;
+  payload?: Array<{ payload: Record<string, unknown> }>;
+  granularity: JobStatsGranularity;
+}) {
   if (!active || !payload?.length) return null;
   const row = payload[0].payload as { day: number; groups: JobGroupStats[] };
   return (
     <div className="w-60 rounded-lg border border-app-border bg-app-surface/95 p-3 text-xs shadow-lg backdrop-blur">
       <p className="mb-1 flex items-center justify-between text-[11px] text-app-subtle">
-        {formatMonthDay(row.day)}
+        {granularity === "hour" ? formatMonthDayHour(row.day) : formatMonthDay(row.day)}
         <span>成功 / 失败 / 取消</span>
       </p>
       {kinds.map((kind) => {
@@ -67,12 +81,22 @@ function ChartTooltip({ active, payload }: { active?: boolean; payload?: Array<{
   );
 }
 
-export function JobStatsChart({ days }: { days: JobDayStats[] }) {
+export function JobStatsChart({
+  days,
+  range = "30d",
+  granularity = "day",
+}: {
+  days: JobDayStats[];
+  range?: JobStatsRange;
+  granularity?: JobStatsGranularity;
+}) {
   const patternPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const formatAxisLabel = granularity === "hour" ? formatHourMinute : formatMonthDay;
+  const formatBoundary = granularity === "hour" ? formatMonthDayHour : formatMonthDay;
   const { rows, maxDailyStack } = useMemo(() => {
     let maxStack = 0;
     const mapped = days.map((day) => {
-      const row: Record<string, unknown> = { label: formatMonthDay(day.day), day: day.day, groups: day.groups };
+      const row: Record<string, unknown> = { label: formatAxisLabel(day.day), day: day.day, groups: day.groups };
       for (const kind of kinds) {
         let stackSum = 0;
         for (const action of actions) {
@@ -86,7 +110,12 @@ export function JobStatsChart({ days }: { days: JobDayStats[] }) {
       return row;
     });
     return { rows: mapped, maxDailyStack: maxStack };
-  }, [days]);
+  }, [days, formatAxisLabel]);
+  const xTicks = useMemo(() => {
+    if (rows.length <= 10) return rows.map((row) => row.label as string);
+    const step = granularity === "hour" ? 4 : 5;
+    return rows.filter((_, index) => index % step === 0 || index === rows.length - 1).map((row) => row.label as string);
+  }, [rows, granularity]);
   const totals = useMemo(
     () =>
       days.flatMap((day) => day.groups).reduce(
@@ -99,11 +128,12 @@ export function JobStatsChart({ days }: { days: JobDayStats[] }) {
     [days],
   );
   const yAxisWidth = Math.max(36, String(Math.max(maxDailyStack, 10)).length * 7 + 14);
+  const rangeText = rangeTextMap[range];
   const emptyMessage =
     totals.jobs === 0
-      ? "近 30 天暂无任务记录"
+      ? `${rangeText}暂无任务记录`
       : totals.processed === 0
-        ? `近 30 天有 ${totals.jobs} 个任务尚在进行中，暂无执行结果`
+        ? `${rangeText}有 ${totals.jobs} 个任务尚在进行中，暂无执行结果`
         : "";
 
   return (
@@ -132,16 +162,17 @@ export function JobStatsChart({ days }: { days: JobDayStats[] }) {
               tickLine={false}
               axisLine={{ stroke: "var(--border)" }}
               tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-              ticks={rows.filter((_, index) => index % 5 === 0 || index === rows.length - 1).map((row) => row.label as string)}
+              ticks={xTicks}
             />
             <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: "var(--muted-foreground)", fontSize: 10 }} width={yAxisWidth} />
-            <Tooltip content={<ChartTooltip />} cursor={{ fill: "var(--muted-foreground)", fillOpacity: 0.08 }} />
+            <Tooltip content={<ChartTooltip granularity={granularity} />} cursor={{ fill: "var(--muted-foreground)", fillOpacity: 0.08 }} />
             {kinds.map((kind) =>
               actions.map((action) => (
                 <Bar
                   key={`${kind.key}_${action.key}`}
                   dataKey={`${kind.key}_${action.key}`}
                   stackId={kind.key}
+                  maxBarSize={24}
                   fill={kind.key === "dreamina" ? `url(#${patternPrefix}-dreamina-${action.key})` : `var(${action.color})`}
                   isAnimationActive={false}
                 />
@@ -181,7 +212,7 @@ export function JobStatsChart({ days }: { days: JobDayStats[] }) {
               右柱即梦
             </span>
             <span>
-              · {formatMonthDay(days[0].day)} 至 {formatMonthDay(days[days.length - 1].day)}（按创建日）
+              · {formatBoundary(days[0].day)} 至 {formatBoundary(days[days.length - 1].day)}（{granularity === "hour" ? "按创建小时" : "按创建日"}）
             </span>
           </span>
         )}
