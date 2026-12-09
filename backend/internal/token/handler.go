@@ -149,6 +149,12 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	release, err := h.beginJob(r.Context(), "check", id)
+	if err != nil {
+		handleError(w, r, err, "检查失败")
+		return
+	}
+	defer release()
 	startedAt := h.service.now().UTC().UnixMilli()
 	item, err := h.service.Check(r.Context(), id)
 	h.recordJob(r, "check", item, startedAt, err)
@@ -165,6 +171,12 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	release, err := h.beginJob(r.Context(), "refresh", id)
+	if err != nil {
+		handleError(w, r, err, "刷新失败")
+		return
+	}
+	defer release()
 	startedAt := h.service.now().UTC().UnixMilli()
 	item, err := h.service.Refresh(r.Context(), id)
 	h.recordJob(r, "refresh", item, startedAt, err)
@@ -392,6 +404,13 @@ func (h *Handler) log(r *http.Request, action, targetID, summary string) {
 	if err := h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: action, TargetKind: "token", TargetID: targetID, Summary: summary, RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr}); err != nil {
 		httpserver.Logger(r.Context()).Error("record account audit", "action", action, "target_id", targetID, "error", err)
 	}
+}
+
+func (h *Handler) beginJob(ctx context.Context, action, targetID string) (func(), error) {
+	if h.jobs == nil {
+		return func() {}, nil
+	}
+	return h.jobs.BeginSingle(ctx, "token", action, targetID)
 }
 
 func (h *Handler) recordJob(r *http.Request, action string, item View, startedAt int64, operationErr error) {

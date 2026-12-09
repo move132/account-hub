@@ -238,13 +238,13 @@ func (s *Service) Check(ctx context.Context, id string) (View, error) {
 		return View{}, err
 	}
 	if completed, err := s.repository.operationCompleted(ctx, id, "check"); err != nil {
-		return View{}, err
+		return viewForError(record, err), err
 	} else if completed {
 		return ToView(record), nil
 	}
 	attempt, err := s.newAttempt(ctx, record, "check")
 	if err != nil {
-		return View{}, err
+		return viewForError(record, err), err
 	}
 	profile, operationErr := s.client.Check(ctx, record.AccessToken)
 	profile.Email = strings.ToLower(strings.TrimSpace(profile.Email))
@@ -264,7 +264,7 @@ func (s *Service) Check(ctx context.Context, id string) (View, error) {
 	updated, err := s.repository.CompleteCheck(writeCtx, record, state, profile.Email, attempt.ErrorCode, attempt.ErrorMessage, attempt)
 	if err != nil {
 		s.logger.Error("token check outcome could not be committed", "token_id", id, "error", err)
-		return View{}, err
+		return viewForError(record, err), err
 	}
 	if operationErr != nil {
 		s.notifyFailure(updated, attempt, operationErr)
@@ -280,7 +280,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	}
 	attempt, found, err := s.repository.recordedOperation(ctx, id, "refresh")
 	if err != nil {
-		return View{}, err
+		return viewForError(record, err), err
 	}
 	resuming := found && attempt.resumeCredentialVersion != 0
 	if found && !resuming {
@@ -290,10 +290,10 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 		return ToView(record), recordedOperationError(attempt)
 	}
 	if resuming && attempt.resumeCredentialVersion != record.CredentialVersion {
-		return View{}, ErrCredentialConflict
+		return ToView(record), ErrCredentialConflict
 	}
 	if record.SessionToken == "" {
-		return View{}, apperror.New(apperror.Validation, "该记录没有 session_token")
+		return ToView(record), apperror.New(apperror.Validation, "该记录没有 session_token")
 	}
 	var result RefreshResult
 	var operationErr error
@@ -304,7 +304,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	} else {
 		attempt, err = s.newAttempt(ctx, record, "refresh")
 		if err != nil {
-			return View{}, err
+			return viewForError(record, err), err
 		}
 		result, operationErr = s.client.Refresh(ctx, record.SessionToken)
 	}
@@ -348,7 +348,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 			return s.recordRefreshDuplicate(writeCtx, ctx, record, attempt, interval, err)
 		}
 		s.logger.Error("令牌刷新结果未能写入", "token_id", id, "trigger", refreshTrigger(ctx), "error", err, "upstream_succeeded", operationErr == nil)
-		return View{}, err
+		return viewForError(record, err), err
 	}
 	if operationErr != nil {
 		var rErr *refreshError
@@ -375,7 +375,7 @@ func (s *Service) recordRefreshDuplicate(writeCtx, callCtx context.Context, reco
 	updated, fallbackErr := s.repository.RecordRefreshFailure(writeCtx, record, backoff, attempt)
 	if fallbackErr != nil {
 		s.logger.Error("令牌刷新唯一键冲突退避写入失败", "token_id", record.ID, "trigger", refreshTrigger(callCtx), "error", fallbackErr, "cause", cause)
-		return View{}, dupErr
+		return viewForError(record, fallbackErr), dupErr
 	}
 	s.notifyFailure(updated, attempt, dupErr)
 	return ToView(updated), dupErr
@@ -460,6 +460,13 @@ func label(record Record) string {
 		return record.Name
 	}
 	return record.ID
+}
+
+func viewForError(record Record, err error) View {
+	if IsNotFound(err) {
+		return View{}
+	}
+	return ToView(record)
 }
 
 func IsNotFound(err error) bool { return errors.Is(err, ErrNotFound) || errors.Is(err, sql.ErrNoRows) }

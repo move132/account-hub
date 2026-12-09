@@ -231,8 +231,8 @@ export function JobsPage() {
         ),
       },
       {
-        key: "email",
-        header: "邮箱",
+        key: "target",
+        header: "目标账号",
         render: (job) => {
           if (job.total !== 1 || !job.target_label) {
             return <span className="text-xs text-app-subtle">—</span>;

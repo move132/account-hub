@@ -19,6 +19,7 @@ export interface JobView {
   failed: number;
   cancelled: number;
   created_by?: string;
+  trigger?: "manual" | "api" | "auto";
   created_at: number;
   completed_at?: number;
   target_id?: string;
@@ -26,7 +27,10 @@ export interface JobView {
   items?: JobItem[];
 }
 
-export function jobTriggerLabel(job: Pick<JobView, "created_by">) {
+export function jobTriggerLabel(job: Pick<JobView, "trigger" | "created_by">) {
+  if (job.trigger === "api") return "API";
+  if (job.trigger === "manual") return "手动";
+  if (job.trigger === "auto") return "自动";
   return job.created_by ? "手动" : "自动";
 }
 

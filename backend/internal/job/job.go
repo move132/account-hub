@@ -21,6 +21,7 @@ import (
 var (
 	ErrNotFound            = apperror.New(apperror.NotFound, "任务不存在")
 	ErrActive              = apperror.New(apperror.Conflict, "任务状态不允许此操作")
+	ErrTargetActive        = apperror.New(apperror.Conflict, "该账号已有相同的执行中任务")
 	ErrNoSelection         = apperror.New(apperror.Validation, "至少选择一个任务")
 	ErrIdempotencyConflict = idempotency.ErrConflict
 )
@@ -38,6 +39,7 @@ type Job struct {
 	Failed          int    `json:"failed"`
 	Cancelled       int    `json:"cancelled"`
 	CreatedBy       string `json:"created_by,omitempty"`
+	Trigger         string `json:"trigger,omitempty"`
 	CreatedAt       int64  `json:"created_at"`
 	StartedAt       *int64 `json:"started_at,omitempty"`
 	CompletedAt     *int64 `json:"completed_at,omitempty"`
@@ -105,11 +107,13 @@ type Manager struct {
 	runMu             sync.Mutex
 	running           bool
 	ready             bool
+	singleMu          sync.Mutex
+	singleInFlight    map[string]struct{}
 	completionTimeout time.Duration
 }
 
 func NewManager(db *sql.DB, logger *slog.Logger) *Manager {
-	return &Manager{db: db, logger: logger, executors: make(map[string]registeredExecutor), wake: make(map[string]chan struct{}), completionTimeout: 5 * time.Second}
+	return &Manager{db: db, logger: logger, executors: make(map[string]registeredExecutor), wake: make(map[string]chan struct{}), singleInFlight: make(map[string]struct{}), completionTimeout: 5 * time.Second}
 }
 
 func (m *Manager) Register(targetKind, action string, executor Executor, delay Delay) {
@@ -185,6 +189,9 @@ func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route
 	preemptedJobs := make(map[string]struct{})
 	for _, target := range targets {
 		if target.ID != "" {
+			if m.isSingleInFlight(targetKind, action, target.ID) {
+				continue
+			}
 			if actorID == "" {
 				var active int
 				err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM job_items i JOIN jobs j ON j.id = i.job_id
@@ -254,7 +261,7 @@ func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route
 	// Imports enter through HTTP idempotency. Persist their operation reference
 	// with the job, before the response middleware can be interrupted.
 	recoveryBody, err := json.Marshal(map[string]any{"code": 202, "success": true, "data": map[string]any{
-		"job":      Job{ID: jobID, TargetKind: targetKind, Action: action, State: "queued", Total: created, Pending: created, CreatedBy: actorID, CreatedAt: now},
+		"job":      Job{ID: jobID, TargetKind: targetKind, Action: action, State: "queued", Total: created, Pending: created, CreatedBy: actorID, Trigger: triggerForActor(actorID), CreatedAt: now},
 		"accepted": created, "idempotent_replay": true}, "msg": "任务已创建", "ts": now})
 	if err != nil {
 		return Job{}, false, err
@@ -289,6 +296,7 @@ func scanJob(row rowScanner) (Job, error) {
 		return Job{}, err
 	}
 	result.CreatedBy = createdBy.String
+	result.Trigger = triggerForActor(result.CreatedBy)
 	if started.Valid {
 		result.StartedAt = &started.Int64
 	}
@@ -313,6 +321,9 @@ func (m *Manager) Get(ctx context.Context, id string) (Job, error) {
 	if result.Total == 1 && len(result.Items) == 1 {
 		result.TargetID = result.Items[0].TargetID
 		result.TargetLabel = result.Items[0].TargetLabel
+		if hasAPIKeyPayload(result.Items[0].PayloadJSON) {
+			result.Trigger = "api"
+		}
 	}
 	return result, nil
 }
@@ -463,7 +474,10 @@ func (m *Manager) items(ctx context.Context, jobID, targetKind string) ([]Item, 
 }
 
 func (m *Manager) fillSingleTargets(ctx context.Context, jobs []Job) error {
-	type targetSummary struct{ id, label string }
+	type targetSummary struct {
+		id, label string
+		apiKey    bool
+	}
 	byKind := make(map[string][]int)
 	for index := range jobs {
 		if jobs[index].Total == 1 {
@@ -480,18 +494,19 @@ func (m *Manager) fillSingleTargets(ctx context.Context, jobs []Job) error {
 				args[i] = jobs[index].ID
 			}
 			placeholders := strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")
-			rows, err := m.db.QueryContext(ctx, `SELECT i.job_id, `+idExpr+`, `+labelExpr+` FROM job_items i `+joinClause+
+			rows, err := m.db.QueryContext(ctx, `SELECT i.job_id, `+idExpr+`, `+labelExpr+`, i.payload_json FROM job_items i `+joinClause+
 				` WHERE i.job_id IN (`+placeholders+`) ORDER BY i.rowid`, args...)
 			if err != nil {
 				return err
 			}
 			for rows.Next() {
-				var jobID string
+				var jobID, payloadJSON string
 				var summary targetSummary
-				if err := rows.Scan(&jobID, &summary.id, &summary.label); err != nil {
+				if err := rows.Scan(&jobID, &summary.id, &summary.label, &payloadJSON); err != nil {
 					rows.Close()
 					return err
 				}
+				summary.apiKey = hasAPIKeyPayload(payloadJSON)
 				if _, exists := targets[jobID]; !exists {
 					targets[jobID] = summary
 				}
@@ -506,6 +521,9 @@ func (m *Manager) fillSingleTargets(ctx context.Context, jobs []Job) error {
 			summary := targets[jobs[index].ID]
 			jobs[index].TargetID = summary.id
 			jobs[index].TargetLabel = summary.label
+			if summary.apiKey {
+				jobs[index].Trigger = "api"
+			}
 		}
 	}
 	return nil
@@ -618,6 +636,66 @@ func (m *Manager) executor(kind, action string) (registeredExecutor, bool) {
 	return executor, found
 }
 
+func (m *Manager) BeginSingle(ctx context.Context, targetKind, action, targetID string) (func(), error) {
+	targetID = strings.TrimSpace(targetID)
+	if m == nil || m.db == nil || targetID == "" {
+		return func() {}, nil
+	}
+	key := singleFlightKey(targetKind, action, targetID)
+	m.singleMu.Lock()
+	if _, active := m.singleInFlight[key]; active {
+		m.singleMu.Unlock()
+		return nil, ErrTargetActive
+	}
+	m.singleInFlight[key] = struct{}{}
+	m.singleMu.Unlock()
+
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			m.singleMu.Lock()
+			delete(m.singleInFlight, key)
+			m.singleMu.Unlock()
+		})
+	}
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	defer tx.Rollback()
+	var blocking int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(1) FROM job_items i JOIN jobs j ON j.id = i.job_id
+        WHERE i.target_id = ? AND j.target_kind = ? AND j.action = ?
+        AND j.state IN ('queued', 'running')
+        AND (i.state = 'running' OR (i.state = 'queued' AND (j.created_by IS NOT NULL OR i.attempts > 0)))`,
+		targetID, targetKind, action).Scan(&blocking); err != nil {
+		release()
+		return nil, err
+	}
+	if blocking > 0 {
+		release()
+		return nil, ErrTargetActive
+	}
+	now := time.Now().UTC().UnixMilli()
+	preempted := make(map[string]struct{})
+	if err := preemptAutoQueuedTx(ctx, tx, targetID, targetKind, action, now, preempted); err != nil {
+		release()
+		return nil, err
+	}
+	for autoJobID := range preempted {
+		if err := reconcileJob(ctx, tx, autoJobID, now); err != nil {
+			release()
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
 func (m *Manager) RecordCompleted(ctx context.Context, record CompletedRecord) error {
 	if m == nil || m.db == nil || record.TargetID == "" {
 		return nil
@@ -696,6 +774,37 @@ func (m *Manager) resolveCompletedActorTx(ctx context.Context, tx *sql.Tx, admin
 		return ownerID.String, string(payloadBytes)
 	}
 	return nil, string(payloadBytes)
+}
+
+func singleFlightKey(targetKind, action, targetID string) string {
+	return targetKind + ":" + action + ":" + targetID
+}
+
+func (m *Manager) isSingleInFlight(targetKind, action, targetID string) bool {
+	if m == nil {
+		return false
+	}
+	m.singleMu.Lock()
+	_, active := m.singleInFlight[singleFlightKey(targetKind, action, targetID)]
+	m.singleMu.Unlock()
+	return active
+}
+
+func triggerForActor(createdBy string) string {
+	if strings.TrimSpace(createdBy) != "" {
+		return "manual"
+	}
+	return "auto"
+}
+
+func hasAPIKeyPayload(payloadJSON string) bool {
+	if payloadJSON == "" || payloadJSON == "{}" {
+		return false
+	}
+	var payload struct {
+		APIKeyID string `json:"api_key_id"`
+	}
+	return json.Unmarshal([]byte(payloadJSON), &payload) == nil && strings.TrimSpace(payload.APIKeyID) != ""
 }
 
 func (m *Manager) signal(targetKind string) {

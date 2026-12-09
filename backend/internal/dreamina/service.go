@@ -198,16 +198,16 @@ func (s *Service) Check(ctx context.Context, id string) (View, CreditResult, err
 		return View{}, CreditResult{}, err
 	}
 	if completed, err := s.repository.operationCompleted(ctx, id, "check"); err != nil {
-		return View{}, CreditResult{}, err
+		return viewForError(record, err), CreditResult{}, err
 	} else if completed {
 		return ToView(record), CreditResult{Balance: record.CreditBalance}, nil
 	}
 	if record.SessionID == "" {
-		return View{}, CreditResult{}, apperror.New(apperror.Validation, "该账号没有 session_id")
+		return ToView(record), CreditResult{}, apperror.New(apperror.Validation, "该账号没有 session_id")
 	}
 	attempt, err := s.newAttempt(ctx, record, "check")
 	if err != nil {
-		return View{}, CreditResult{}, err
+		return viewForError(record, err), CreditResult{}, err
 	}
 	credit, operationErr := s.client.Check(ctx, record.SessionID)
 	s.finishAttempt(&attempt, operationErr)
@@ -215,7 +215,7 @@ func (s *Service) Check(ctx context.Context, id string) (View, CreditResult, err
 	defer cancel()
 	updated, err := s.repository.CompleteCheck(writeCtx, record, checkState(operationErr), credit.Balance, attempt.ErrorCode, attempt.ErrorMessage, attempt)
 	if err != nil {
-		return View{}, CreditResult{}, err
+		return viewForError(record, err), CreditResult{}, err
 	}
 	s.notifyFailure(updated, attempt, operationErr)
 	return ToView(updated), credit, operationErr
@@ -227,7 +227,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 		return View{}, err
 	}
 	if prev, found, err := s.repository.recordedOperation(ctx, id, "refresh"); err != nil {
-		return View{}, err
+		return viewForError(record, err), err
 	} else if found {
 		if prev.Status == "succeeded" {
 			return ToView(record), nil
@@ -236,7 +236,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	}
 	attempt, err := s.newAttempt(ctx, record, "refresh")
 	if err != nil {
-		return View{}, err
+		return viewForError(record, err), err
 	}
 	login, operationErr := s.client.Login(ctx, record.Email, record.Password)
 	s.finishAttempt(&attempt, operationErr)
@@ -250,7 +250,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 			return s.recordRefreshDuplicate(writeCtx, ctx, record, attempt, interval, err)
 		}
 		s.logger.Error("dreamina refresh outcome could not be committed", "account_id", id, "error", err, "upstream_succeeded", operationErr == nil)
-		return View{}, err
+		return viewForError(record, err), err
 	}
 	s.notifyFailure(updated, attempt, operationErr)
 	return ToView(updated), operationErr
@@ -268,7 +268,7 @@ func (s *Service) recordRefreshDuplicate(writeCtx, callCtx context.Context, reco
 	updated, fallbackErr := s.repository.RecordRefreshFailure(writeCtx, record, backoff, attempt)
 	if fallbackErr != nil {
 		s.logger.Error("dreamina refresh unique conflict backoff failed", "account_id", record.ID, "error", fallbackErr, "cause", cause)
-		return View{}, dupErr
+		return viewForError(record, fallbackErr), dupErr
 	}
 	s.notifyFailure(updated, attempt, dupErr)
 	return ToView(updated), dupErr
@@ -389,6 +389,13 @@ func (s *Service) refreshInterval(ctx context.Context) time.Duration {
 		return 7 * 24 * time.Hour
 	}
 	return snapshot.Dreamina.Interval
+}
+
+func viewForError(record Record, err error) View {
+	if IsNotFound(err) {
+		return View{}
+	}
+	return ToView(record)
 }
 
 func IsNotFound(err error) bool { return errors.Is(err, ErrNotFound) || errors.Is(err, sql.ErrNoRows) }

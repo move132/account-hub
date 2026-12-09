@@ -64,6 +64,7 @@ const auditActionLabels: Record<string, string> = {
   dreamina_delete: "删除即梦账号",
   dreamina_check: "检查即梦账号",
   dreamina_refresh: "刷新即梦账号",
+  dreamina_credit: "查询即梦积分",
   dreamina_credit_claim: "领取即梦积分",
   dreamina_import: "导入即梦账号",
   dreamina_export: "导出即梦账号",
