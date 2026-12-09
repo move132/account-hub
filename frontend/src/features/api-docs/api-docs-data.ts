@@ -9,6 +9,13 @@ export interface ApiEndpointParam {
   description: string;
 }
 
+export interface ApiEndpointOutput {
+  id: string;
+  name: string;
+  type: string;
+  description: string;
+}
+
 export interface ApiEndpointDoc {
   id: string;
   title: string;
@@ -16,9 +23,23 @@ export interface ApiEndpointDoc {
   path: string;
   summary: string;
   params: ApiEndpointParam[];
+  outputs: ApiEndpointOutput[];
   curl: string;
   response: string;
 }
+
+const o = (name: string, type: string, description: string): ApiEndpointOutput => ({
+  id: name,
+  name,
+  type,
+  description,
+});
+
+const commonEnvelopeOutputs: ApiEndpointOutput[] = [
+  o("code", "number", "业务状态码，成功通常为 200（创建接口为 201）。"),
+  o("success", "boolean", "请求是否执行成功。"),
+  o("msg", "string", "本次操作的结果说明。"),
+];
 
 const p = (
   name: string,
@@ -89,6 +110,13 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
         p("sort", "查询参数", "字符串", false, "排序字段，可选 created_at（默认）、updated_at、name、email、status。"),
         p("order", "查询参数", "字符串", false, "排序方向，可选 desc（默认）或 asc。"),
       ],
+      outputs: [
+        o("data.items", "array", "GPT 账号脱敏摘要列表。"),
+        o("data.page", "number", "当前页码。"),
+        o("data.page_size", "number", "每页条数。"),
+        o("data.total", "number", "账号总条数。"),
+        o("data.total_pages", "number", "总页数。"),
+      ],
       curl: [
         `curl "${base}/api/v1/tokens?page=1&page_size=20&status=enabled" \\`,
         `  -H "Authorization: Bearer $API_KEY"`,
@@ -119,6 +147,10 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
         p("status", "JSON 体", "字符串", false, "账号状态，可选 enabled（默认）或 disabled。"),
         p("note", "JSON 体", "字符串", false, "备注说明，最多 2000 个字符。"),
       ],
+      outputs: [
+        o("data.token", "object", "新创建的 GPT 账号脱敏对象，初始 check_state 为 unchecked。"),
+        ...commonEnvelopeOutputs,
+      ],
       curl: [
         `curl -X POST "${base}/api/v1/tokens" \\`,
         `  -H "Authorization: Bearer $API_KEY" \\`,
@@ -141,6 +173,10 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
       path: "/api/v1/tokens/{id}",
       summary: "按 ID 查询单条 GPT 账号的脱敏详情。",
       params: [authHeader, idPathParam],
+      outputs: [
+        o("data.token", "object", "目标 GPT 账号脱敏详情（含脱敏凭证、过期时间与检测状态）。"),
+        ...commonEnvelopeOutputs,
+      ],
       curl: [`curl "${base}/api/v1/tokens/$TOKEN_ID" \\`, `  -H "Authorization: Bearer $API_KEY"`].join("\n"),
       response: formatJson({
         code: 200,
@@ -160,6 +196,10 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
       params: [
         authHeader,
         p("email", "查询参数", "字符串", true, "目标账号邮箱（自动去除首尾空格并转小写），最多 320 个字符。"),
+      ],
+      outputs: [
+        o("data.token", "object", "匹配邮箱的 GPT 账号脱敏详情。"),
+        ...commonEnvelopeOutputs,
       ],
       curl: [
         `curl -G "${base}/api/v1/tokens/by-email" \\`,
@@ -191,6 +231,10 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
         p("access_expires_at", "JSON 体", "字符串", false, "新的过期时间字符串（传空字符串 \"\" 可清空）；省略则保持原值。"),
         p("status", "JSON 体", "字符串", false, "新的状态，可选 enabled 或 disabled。"),
         p("note", "JSON 体", "字符串", false, "新的备注说明，最多 2000 个字符。"),
+      ],
+      outputs: [
+        o("data.token", "object", "更新后的账号摘要（含 id、name、email、status、check_state、updated_at 等）。"),
+        ...commonEnvelopeOutputs,
       ],
       curl: [
         `curl -X POST "${base}/api/v1/tokens/$TOKEN_ID" \\`,
@@ -224,6 +268,10 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
       path: "/api/v1/tokens/{id}",
       summary: "永久删除指定 GPT 账号记录；若记录不存在则返回 404 TOKEN_NOT_FOUND。",
       params: [authHeader, idPathParam],
+      outputs: [
+        o("data", "object", "删除成功时为空对象 {}。"),
+        ...commonEnvelopeOutputs,
+      ],
       curl: [`curl -X DELETE "${base}/api/v1/tokens/$TOKEN_ID" \\`, `  -H "Authorization: Bearer $API_KEY"`].join("\n"),
       response: formatJson({
         code: 200,
@@ -240,6 +288,10 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
       path: "/api/v1/tokens/{id}/checks",
       summary: "使用已保存的 access_token 请求上游验证有效性，更新 check_state（valid / invalid / error）、email 与 last_checked_at。",
       params: [authHeader, idempotencyHeader("check-20261204-001"), idPathParam],
+      outputs: [
+        o("data.token", "object", "检查后的账号脱敏对象，包含最新 check_state、email 与 last_checked_at。"),
+        ...commonEnvelopeOutputs,
+      ],
       curl: [
         `curl -X POST "${base}/api/v1/tokens/$TOKEN_ID/checks" \\`,
         `  -H "Authorization: Bearer $API_KEY" \\`,
@@ -263,6 +315,10 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
         authHeader,
         idempotencyHeader("refresh-20261204-001"),
         p("id", "路径参数", "字符串", true, "目标 GPT 账号 ID（该记录必须已保存 session_token）。"),
+      ],
+      outputs: [
+        o("data.token", "object", "刷新后的账号脱敏对象，包含新 access_token_masked、access_expires_at 与 last_refreshed_at。"),
+        ...commonEnvelopeOutputs,
       ],
       curl: [
         `curl -X POST "${base}/api/v1/tokens/$TOKEN_ID/refreshes" \\`,
