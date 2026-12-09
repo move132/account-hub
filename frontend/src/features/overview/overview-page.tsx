@@ -69,7 +69,7 @@ export function OverviewPage() {
     overviewError && statsError
       ? overviewError === statsError
         ? overviewError
-        : `账号总览（${overviewError}）；批量任务统计（${statsError}）`
+        : `账号总览（${overviewError}）；任务统计（${statsError}）`
       : overviewError || statsError;
   const hasPreviousData =
     (Boolean(overviewError) && Boolean(data)) || (Boolean(statsError) && Boolean(stats));
@@ -84,7 +84,7 @@ export function OverviewPage() {
               {data ? `更新于 ${formatTimeOfDay(data.as_of)}` : overviewError && !refreshing ? "尚未获取数据" : "正在获取数据…"}
             </p>
           </div>
-          <p className="mt-1 text-sm text-app-subtle">查看 GPT 与即梦账号统计及每日批量任务数据</p>
+          <p className="mt-1 text-sm text-app-subtle">查看 GPT 与即梦账号统计及每日任务执行数据</p>
         </div>
         <Button disabled={refreshing} onClick={() => void load()}>
           <RefreshCw
@@ -122,7 +122,7 @@ export function OverviewPage() {
           <div>
             <h2 className="inline-flex items-center gap-1.5 text-sm font-semibold">
               <Activity aria-hidden="true" className="size-[13px] text-app-primary" />
-              批量任务统计
+              任务统计
             </h2>
             <p className="mt-0.5 text-[10px] text-app-subtle">近 30 天每日执行量，左柱 GPT / 右柱即梦，按动作堆叠</p>
           </div>
@@ -131,11 +131,11 @@ export function OverviewPage() {
           <JobStatsChart days={stats.days} />
         ) : refreshing || !statsError ? (
           <div className="grid h-44 place-items-center sm:h-52">
-            <Spinner label="加载批量任务统计" />
+            <Spinner label="加载任务统计" />
           </div>
         ) : (
           <div className="grid h-44 place-items-center text-sm text-app-subtle sm:h-52">
-            暂时无法读取批量任务统计，请点击刷新重试。
+            暂时无法读取任务统计，请点击刷新重试。
           </div>
         )}
       </Card>

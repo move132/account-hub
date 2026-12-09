@@ -25,11 +25,12 @@ import (
 type Handler struct {
 	service *Service
 	audit   *audit.Repository
+	jobs    *job.Manager
 	imports *ImportUseCase
 }
 
 func NewHandler(service *Service, auditRepository *audit.Repository, jobs *job.Manager) *Handler {
-	return &Handler{service: service, audit: auditRepository, imports: NewImportUseCase(service, jobs)}
+	return &Handler{service: service, audit: auditRepository, jobs: jobs, imports: NewImportUseCase(service, jobs)}
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +149,9 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	startedAt := h.service.now().UTC().UnixMilli()
 	item, err := h.service.Check(r.Context(), id)
+	h.recordJob(r, "check", item, startedAt, err)
 	if err != nil {
 		if item.ID != "" {
 			h.log(r, "token_check", id, fmt.Sprintf("检查 GPT账号失败（%s）", ErrorCode(err)))
@@ -162,7 +165,9 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	startedAt := h.service.now().UTC().UnixMilli()
 	item, err := h.service.Refresh(r.Context(), id)
+	h.recordJob(r, "refresh", item, startedAt, err)
 	if err != nil {
 		var refreshErr *refreshError
 		switch {
@@ -386,5 +391,36 @@ func (h *Handler) log(r *http.Request, action, targetID, summary string) {
 	}
 	if err := h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: action, TargetKind: "token", TargetID: targetID, Summary: summary, RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr}); err != nil {
 		httpserver.Logger(r.Context()).Error("record account audit", "action", action, "target_id", targetID, "error", err)
+	}
+}
+
+func (h *Handler) recordJob(r *http.Request, action string, item View, startedAt int64, operationErr error) {
+	if h.jobs == nil || item.ID == "" {
+		return
+	}
+	session, _ := auth.SessionFromContext(r.Context())
+	apiKeyID := ""
+	if session.AdminID == "" {
+		if caller, ok := principal.FromContext(r.Context()); ok && caller.Kind == principal.APIKey {
+			apiKeyID = caller.ID
+		}
+	}
+	targetLabel := item.Email
+	if targetLabel == "" {
+		targetLabel = item.Name
+	}
+	if targetLabel == "" {
+		targetLabel = item.ID
+	}
+	code, message := "", ""
+	if operationErr != nil {
+		code, message = ErrorCode(operationErr), operationErr.Error()
+	}
+	if err := h.jobs.RecordCompleted(r.Context(), job.CompletedRecord{
+		TargetKind: "token", Action: action, AdminID: session.AdminID, APIKeyID: apiKeyID,
+		TargetID: item.ID, TargetLabel: targetLabel, ErrorCode: code, ErrorMessage: message,
+		StartedAt: startedAt, CompletedAt: h.service.now().UTC().UnixMilli(),
+	}); err != nil {
+		httpserver.Logger(r.Context()).Error("record single token job", "action", action, "target_id", item.ID, "error", err)
 	}
 }

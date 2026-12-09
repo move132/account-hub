@@ -21,7 +21,7 @@ const navGroups = [
   {
     label: "系统管理",
     items: [
-      { to: "/jobs", label: "批量任务", icon: ListTodo },
+      { to: "/jobs", label: "任务记录", icon: ListTodo },
       { to: "/audit-logs", label: "审计日志", icon: ScrollText },
       { to: "/runtime-logs", label: "实时日志", icon: SquareTerminal },
       { to: "/settings", label: "系统设置", icon: Settings },

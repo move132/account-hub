@@ -101,7 +101,7 @@ export function JobStatsChart({ days }: { days: JobDayStats[] }) {
   const yAxisWidth = Math.max(36, String(Math.max(maxDailyStack, 10)).length * 7 + 14);
   const emptyMessage =
     totals.jobs === 0
-      ? "近 30 天暂无批量任务记录"
+      ? "近 30 天暂无任务记录"
       : totals.processed === 0
         ? `近 30 天有 ${totals.jobs} 个任务尚在进行中，暂无执行结果`
         : "";

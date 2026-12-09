@@ -139,7 +139,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               autoDismissTimers.current.resume(notice.id);
             }}
             className={cn(
-              "toast-root pointer-events-auto relative grid w-fit min-w-[min(15rem,100%)] max-w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 overflow-hidden rounded-lg border border-l-[3px] bg-app-surface p-3 shadow-xl",
+              "toast-root pointer-events-auto relative grid w-fit min-w-[min(25rem,100%)] max-w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 overflow-hidden rounded-lg border border-l-[3px] bg-app-surface p-3 shadow-xl",
               styles.root,
             )}
           >
@@ -163,7 +163,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           </Toast.Root>
         );
       })}
-      <Toast.Viewport className="pointer-events-none fixed right-3 top-3 z-[100] m-0 flex max-h-[calc(100vh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-xs list-none flex-col items-end gap-2 p-0 outline-none sm:right-5 sm:top-5 sm:max-h-[calc(100vh-2.5rem)]" />
+      <Toast.Viewport className="pointer-events-none fixed right-3 top-3 z-[100] m-0 flex max-h-[calc(100vh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-sm list-none flex-col items-end gap-2 p-0 outline-none sm:right-5 sm:top-5 sm:max-h-[calc(100vh-2.5rem)]" />
     </Toast.Provider>
   );
 }

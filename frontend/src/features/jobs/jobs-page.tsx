@@ -321,11 +321,11 @@ export function JobsPage() {
 
   return (
     <>
-      <PageHeader title="批量任务" description={`后台持久化执行，页面关闭后仍会继续 · 共 ${total} 个任务`} />
+      <PageHeader title="任务记录" description={`查看单条检查刷新、批量操作与后台定时任务 · 共 ${total} 个任务`} />
       <Card>
         <div className="flex min-h-14 flex-wrap items-center gap-3 border-b border-app-border p-3">
           <Input
-            aria-label="搜索批量任务"
+            aria-label="搜索任务记录"
             name="job-search"
             autoComplete="off"
             spellCheck={false}
@@ -367,7 +367,7 @@ export function JobsPage() {
             selected={selected}
             onSelectionChange={setSelected}
             isRowSelectable={canDeleteJob}
-            emptyText={hasActiveFilters ? "没有符合筛选条件的任务" : "暂无批量任务"}
+            emptyText={hasActiveFilters ? "没有符合筛选条件的任务" : "暂无任务记录"}
           />
         )}
         <Pagination
@@ -392,7 +392,7 @@ export function JobsPage() {
         open={Boolean(deleting)}
         onOpenChange={(value) => !value && setDeleting(null)}
         title="删除任务记录"
-        description={`确定删除这条${deleting ? `${targetKindLabel(deleting.target_kind)}${operationLabel(deleting.action)}` : "批量"}任务记录？任务明细也会一并删除，此操作无法撤销。`}
+        description={`确定删除这条${deleting ? `${targetKindLabel(deleting.target_kind)}${operationLabel(deleting.action)}` : ""}任务记录？任务明细也会一并删除，此操作无法撤销。`}
         confirmLabel="删除"
         danger
         onConfirm={() => void remove()}

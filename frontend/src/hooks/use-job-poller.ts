@@ -58,7 +58,7 @@ export function JobPoller({
       } catch (error) {
         if (controller.signal.aborted) return;
         onClear(job.id);
-        notify("暂时无法获取任务结果", `可在批量任务中查看。${errorMessage(error)}`, "danger");
+        notify("暂时无法获取任务结果", `可在任务记录中查看。${errorMessage(error)}`, "danger");
       }
     };
 

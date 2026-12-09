@@ -88,7 +88,7 @@ func (h *Handler) JobStats(w http.ResponseWriter, r *http.Request) {
 			"GROUP BY bucket, target_kind, action ORDER BY bucket, target_kind, action",
 		shanghaiOffset, dayMillis, startMillis, endMillis)
 	if err != nil {
-		httpserver.ReportError(w, r, err, "JOB_STATS_FAILED", "读取批量任务统计失败")
+		httpserver.ReportError(w, r, err, "JOB_STATS_FAILED", "读取任务统计失败")
 		return
 	}
 	defer rows.Close()
@@ -97,13 +97,13 @@ func (h *Handler) JobStats(w http.ResponseWriter, r *http.Request) {
 		var bucket int64
 		var item groupStats
 		if err := rows.Scan(&bucket, &item.TargetKind, &item.Action, &item.Jobs, &item.Succeeded, &item.Failed, &item.Cancelled, &item.InProgress); err != nil {
-			httpserver.ReportError(w, r, err, "JOB_STATS_FAILED", "读取批量任务统计失败")
+			httpserver.ReportError(w, r, err, "JOB_STATS_FAILED", "读取任务统计失败")
 			return
 		}
 		byDay[bucket] = append(byDay[bucket], item)
 	}
 	if err := rows.Err(); err != nil {
-		httpserver.ReportError(w, r, err, "JOB_STATS_FAILED", "读取批量任务统计失败")
+		httpserver.ReportError(w, r, err, "JOB_STATS_FAILED", "读取任务统计失败")
 		return
 	}
 	series := make([]dayStats, 0, days)

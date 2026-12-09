@@ -37,7 +37,7 @@ export function HistoryCleanupCard() {
     try {
       const result = await cleanupHistory(before.valueOf());
       const attempts = result.token_attempts + result.dreamina_attempts;
-      notify("清理完成", `审计日志 ${result.audit_logs} 条，执行记录 ${attempts} 条，批量任务 ${result.jobs} 条`, "info");
+      notify("清理完成", `审计日志 ${result.audit_logs} 条，执行记录 ${attempts} 条，任务记录 ${result.jobs} 条`, "info");
       setConfirmOpen(false);
     } catch (error) {
       notify("清理失败", errorMessage(error), "danger");
@@ -93,7 +93,7 @@ export function HistoryCleanupCard() {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="清理历史日志"
-        description="确定清理所选时间之前的审计日志、执行记录和已结束批量任务吗？此操作无法撤销，执行中和排队中的任务不会删除。"
+        description="确定清理所选时间之前的审计日志、执行记录和已结束任务记录吗？此操作无法撤销，执行中和排队中的任务不会删除。"
         confirmLabel={cleaning ? "清理中…" : "清理日志"}
         danger
         onConfirm={() => void run()}
