@@ -129,6 +129,9 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	item, credit, err := h.service.Check(r.Context(), id)
 	if err != nil {
+		if item.ID != "" {
+			h.log(r, "dreamina_check", id, fmt.Sprintf("检查即梦账号失败（%s）", ErrorCode(err)))
+		}
 		handleUpstreamError(w, r, err, "即梦账号检查失败")
 		return
 	}
@@ -140,6 +143,9 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	item, err := h.service.Refresh(r.Context(), id)
 	if err != nil {
+		if item.ID != "" {
+			h.log(r, "dreamina_refresh", id, fmt.Sprintf("刷新即梦 Session 失败（%s）", ErrorCode(err)))
+		}
 		handleUpstreamError(w, r, err, "刷新即梦 Session 失败")
 		return
 	}

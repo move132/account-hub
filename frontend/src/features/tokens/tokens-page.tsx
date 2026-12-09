@@ -5,10 +5,9 @@ import HardDrive from "lucide-react/dist/esm/icons/hard-drive.mjs";
 import Pencil from "lucide-react/dist/esm/icons/pencil.mjs";
 import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw.mjs";
 import Trash2 from "lucide-react/dist/esm/icons/trash-2.mjs";
-import { BatchActionBar } from "@/components/shared";
+import { AccountStatusBadges, BatchActionBar } from "@/components/shared";
 import {
   ActionMenu,
-  Badge,
   Button,
   Card,
   ConfirmDialog,
@@ -27,7 +26,6 @@ import { useAccountList } from "@/hooks/use-account-list";
 import { JobPoller, useTrackedJobs } from "@/hooks/use-job-poller";
 import { errorMessage, saveBlob } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { accountStatusLabel, accountStatusTone, checkStateLabel, checkStateTone } from "@/lib/status";
 import { useToast } from "@/providers/toast-provider";
 import { createTokenBatchJob, deleteToken, exportTokens, fetchTokenForEdit, fetchTokens, runTokenAction } from "./api";
 import { TokenFormDialog } from "./components/token-form-dialog";
@@ -135,10 +133,12 @@ export function TokensPage() {
     ) },
     { key: "session", header: "Session", render: (item) => <span className="font-mono text-xs text-app-subtle">{item.session_token_masked || "—"}</span> },
     { key: "status", header: "账号状态", render: (item) => (
-      <div className="flex flex-wrap gap-1">
-        <Badge tone={accountStatusTone(item.status)}>{accountStatusLabel(item.status)}</Badge>
-        <Badge tone={checkStateTone(item.check_state)}>{checkStateLabel(item.check_state)}</Badge>
-      </div>
+      <AccountStatusBadges
+        status={item.status}
+        checkState={item.check_state}
+        lastErrorMessage={item.last_error_message}
+        lastErrorCode={item.last_error_code}
+      />
     ) },
     { key: "note", header: "标注", render: (item) => <span className="block max-w-64 truncate text-xs text-app-subtle" title={item.note || undefined}>{item.note || "—"}</span> },
     { key: "updated", header: "更新时间", render: (item) => <span className="text-xs text-app-subtle">{formatDateTime(item.updated_at)}</span> },

@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { Badge, Button, Dialog } from "@/components/ui";
-import { resultStatusLabel, resultStatusTone } from "@/lib/status";
-import { accountPath, isJobActive, type JobItem, type JobView } from "../types";
+import { operationLabel, resultStatusLabel, resultStatusTone, targetKindLabel } from "@/lib/status";
+import { accountPath, isJobActive, jobTriggerLabel, type JobItem, type JobView } from "../types";
 
 function Metric({ label, value }: { label: string; value: number }) {
   return (
@@ -31,8 +31,12 @@ export function JobDetailDialog({
   onClose: () => void;
   onCancel: (job: JobView) => void;
 }) {
+  const description = job
+    ? `${job.id} · ${targetKindLabel(job.target_kind)}${operationLabel(job.action)}（${jobTriggerLabel(job)}）`
+    : undefined;
+
   return (
-    <Dialog open={Boolean(job)} onOpenChange={(open) => !open && onClose()} title="任务详情" description={job?.id}>
+    <Dialog open={Boolean(job)} onOpenChange={(open) => !open && onClose()} title="任务详情" description={description}>
       {job && (
         <div className="grid gap-3">
           <div className="grid grid-cols-3 gap-3">

@@ -150,6 +150,9 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	item, err := h.service.Check(r.Context(), id)
 	if err != nil {
+		if item.ID != "" {
+			h.log(r, "token_check", id, fmt.Sprintf("检查 GPT账号失败（%s）", ErrorCode(err)))
+		}
 		handleUpstreamError(w, r, err, "检查失败")
 		return
 	}
@@ -162,8 +165,11 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	item, err := h.service.Refresh(r.Context(), id)
 	if err != nil {
 		var refreshErr *refreshError
-		if errors.As(err, &refreshErr) && refreshErr.credentialsPersisted {
-			h.log(r, "token_refresh", id, "刷新 GPT账号（已保存新凭据，但资料校验失败）")
+		switch {
+		case errors.As(err, &refreshErr) && refreshErr.credentialsPersisted:
+			h.log(r, "token_refresh", id, fmt.Sprintf("刷新 GPT账号（已保存新凭据，但资料校验失败：%s）", ErrorCode(err)))
+		case item.ID != "":
+			h.log(r, "token_refresh", id, fmt.Sprintf("刷新 GPT账号失败（%s）", ErrorCode(err)))
 		}
 		handleUpstreamError(w, r, err, "刷新失败")
 		return

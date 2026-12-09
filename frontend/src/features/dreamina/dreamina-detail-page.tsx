@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { AttemptHistoryCard, DetailInfoItem, type AttemptRecord } from "@/components/shared";
+import { AttemptHistoryCard, DetailInfoItem, formatAccountError, type AttemptRecord } from "@/components/shared";
 import { Badge, Button, Card, CardHeader, ConfirmDialog, LoadingPanel, PageHeader } from "@/components/ui";
 import { useAttemptHistory } from "@/hooks/use-attempt-history";
 import { createRequestId, errorMessage } from "@/lib/api";
@@ -132,6 +132,8 @@ export function DreaminaDetailPage() {
   if (loading) return <LoadingPanel />;
   if (!item) return <Card className="p-8">即梦账号不存在</Card>;
 
+  const lastError = formatAccountError(item.last_error_message, item.last_error_code);
+
   return (
     <>
       <PageHeader title={item.email} description={item.id} backTo="/dreamina" actions={<>
@@ -152,6 +154,13 @@ export function DreaminaDetailPage() {
             <DetailInfoItem label="Session 过期" value={formatDateTime(item.session_expires_at)} />
             <DetailInfoItem label="最后检查" value={formatDateTime(item.last_checked_at)} />
             <DetailInfoItem label="最后刷新" value={formatDateTime(item.last_refreshed_at)} />
+            {lastError ? (
+              <DetailInfoItem
+                className="col-span-full"
+                label="最近错误"
+                value={<span className="break-words text-app-danger">{lastError}</span>}
+              />
+            ) : null}
           </dl>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={!item.has_session_id} onClick={() => void queryCredit()}>查询积分</Button>

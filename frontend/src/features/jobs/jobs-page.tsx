@@ -25,7 +25,7 @@ import { operationLabel, resultStatusLabel, resultStatusTone, targetKindLabel } 
 import { useToast } from "@/providers/toast-provider";
 import { cancelJob, deleteJob, deleteJobs, fetchJob, fetchJobs } from "./api";
 import { JobDetailDialog } from "./components/job-detail-dialog";
-import { accountPath, canDeleteJob, isJobActive, jobProcessed, type JobView } from "./types";
+import { accountPath, canDeleteJob, isJobActive, jobProcessed, jobTriggerLabel, type JobView } from "./types";
 
 const targetKindOptions = [
   { value: "all", label: "全部类型" },
@@ -225,7 +225,7 @@ export function JobsPage() {
               {job.id}
             </div>
             <p className="mt-1 text-xs text-app-subtle">
-              {targetKindLabel(job.target_kind)} · {operationLabel(job.action)}
+              {targetKindLabel(job.target_kind)} · {operationLabel(job.action)} · {jobTriggerLabel(job)}
             </p>
           </div>
         ),

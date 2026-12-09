@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import HardDrive from "lucide-react/dist/esm/icons/hard-drive.mjs";
-import { AttemptHistoryCard, DetailInfoItem } from "@/components/shared";
+import { AttemptHistoryCard, DetailInfoItem, formatAccountError } from "@/components/shared";
 import { Badge, Button, Card, CardHeader, ConfirmDialog, Dialog, LoadingPanel, PageHeader } from "@/components/ui";
 import { useAttemptHistory } from "@/hooks/use-attempt-history";
 import { errorMessage } from "@/lib/api";
@@ -75,6 +75,7 @@ export function TokenDetailPage() {
   if (!item) return <Card className="p-8">GPT账号不存在</Card>;
 
   const displayLabel = item.email || item.name || "未命名账号";
+  const lastError = formatAccountError(item.last_error_message, item.last_error_code);
 
   return (
     <>
@@ -101,6 +102,13 @@ export function TokenDetailPage() {
           <DetailInfoItem label="最后刷新" value={formatDateTime(item.last_refreshed_at)} />
           <DetailInfoItem label="下次刷新" value={formatDateTime(item.next_refresh_at)} />
           <DetailInfoItem label="标注" value={item.note || "—"} />
+          {lastError ? (
+            <DetailInfoItem
+              className="col-span-full"
+              label="最近错误"
+              value={<span className="break-words text-app-danger">{lastError}</span>}
+            />
+          ) : null}
         </dl>
       </Card>
       <AttemptHistoryCard history={history} />

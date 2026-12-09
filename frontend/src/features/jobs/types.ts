@@ -18,11 +18,16 @@ export interface JobView {
   succeeded: number;
   failed: number;
   cancelled: number;
+  created_by?: string;
   created_at: number;
   completed_at?: number;
   target_id?: string;
   target_label?: string;
   items?: JobItem[];
+}
+
+export function jobTriggerLabel(job: Pick<JobView, "created_by">) {
+  return job.created_by ? "手动" : "自动";
 }
 
 export function isJobActive(job: Pick<JobView, "state">) {

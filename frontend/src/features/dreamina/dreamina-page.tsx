@@ -5,10 +5,9 @@ import Images from "lucide-react/dist/esm/icons/images.mjs";
 import Pencil from "lucide-react/dist/esm/icons/pencil.mjs";
 import RefreshCw from "lucide-react/dist/esm/icons/refresh-cw.mjs";
 import Trash2 from "lucide-react/dist/esm/icons/trash-2.mjs";
-import { BatchActionBar } from "@/components/shared";
+import { AccountStatusBadges, BatchActionBar } from "@/components/shared";
 import {
   ActionMenu,
-  Badge,
   Button,
   Card,
   ConfirmDialog,
@@ -26,7 +25,6 @@ import { useAccountList } from "@/hooks/use-account-list";
 import { JobPoller, useTrackedJobs } from "@/hooks/use-job-poller";
 import { errorMessage, saveBlob } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { accountStatusLabel, accountStatusTone, checkStateLabel, checkStateTone } from "@/lib/status";
 import { useToast } from "@/providers/toast-provider";
 import {
   createDreaminaBatchJob,
@@ -134,10 +132,12 @@ export function DreaminaPage() {
       </div>
     ) },
     { key: "status", header: "状态", className: "whitespace-nowrap", render: (item) => (
-      <div className="flex gap-1">
-        <Badge tone={accountStatusTone(item.status)}>{accountStatusLabel(item.status)}</Badge>
-        <Badge tone={checkStateTone(item.check_state)}>{checkStateLabel(item.check_state)}</Badge>
-      </div>
+      <AccountStatusBadges
+        status={item.status}
+        checkState={item.check_state}
+        lastErrorMessage={item.last_error_message}
+        lastErrorCode={item.last_error_code}
+      />
     ) },
     { key: "credit", header: "积分", className: "whitespace-nowrap text-center", render: (item) => <span className="font-medium tabular-nums">{item.credit_balance?.trim() || "—"}</span> },
     { key: "sessionTime", header: "时间", className: "whitespace-nowrap", render: (item) => (
