@@ -13,7 +13,7 @@ import {
   Select,
   type Column,
 } from "@/components/ui";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useSearchParam } from "@/hooks/use-search-param";
 import { errorMessage } from "@/lib/api";
 import { dayjs, SHANGHAI_TZ } from "@/lib/dayjs";
 import { formatDateTime, parseIsoDate } from "@/lib/format";
@@ -76,8 +76,7 @@ export function AuditPage() {
   const [params, setParams] = useSearchParams();
   const page = Math.max(1, Number(params.get("page") || 1));
   const pageSize = parsePageSize(params.get("page_size"));
-  const search = params.get("search") || "";
-  const debouncedSearch = useDebouncedValue(search, 300);
+  const { search, searchInput, setSearchInput } = useSearchParam();
   const targetKind = params.get("target_kind") || "all";
   const rawAction = params.get("action") || "all";
   const startDate = params.get("start_date") || "";
@@ -85,7 +84,7 @@ export function AuditPage() {
   const actionOptions = useMemo(() => getAuditActionOptions(targetKind), [targetKind]);
   const action = actionOptions.some((option) => option.value === rawAction) ? rawAction : "all";
   const hasActiveFilters =
-    Boolean(search.trim()) || targetKind !== "all" || action !== "all" || Boolean(startDate) || Boolean(endDate);
+    Boolean(searchInput.trim()) || targetKind !== "all" || action !== "all" || Boolean(startDate) || Boolean(endDate);
 
   const [items, setItems] = useState<AuditEntry[]>([]);
   const [total, setTotal] = useState(0);
@@ -95,6 +94,10 @@ export function AuditPage() {
 
   const updateParam = useCallback(
     (key: AuditFilterKey, value: string) => {
+      if (key === "search") {
+        setSearchInput(value);
+        return;
+      }
       const next = new URLSearchParams(params);
       if (!value || value === "all") next.delete(key);
       else next.set(key, value);
@@ -108,7 +111,7 @@ export function AuditPage() {
       if (key !== "page") next.delete("page");
       setParams(next);
     },
-    [params, setParams],
+    [params, setParams, setSearchInput],
   );
 
   const resetFilters = useCallback(() => {
@@ -124,7 +127,7 @@ export function AuditPage() {
       const data = await fetchAuditLogs({
         page,
         pageSize,
-        search: debouncedSearch,
+        search,
         targetKind,
         action,
         from: toDateBoundaryMs(startDate, false),
@@ -138,7 +141,7 @@ export function AuditPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, debouncedSearch, targetKind, action, startDate, endDate, notify]);
+  }, [page, pageSize, search, targetKind, action, startDate, endDate, notify]);
 
   useEffect(() => {
     void load();
@@ -163,7 +166,7 @@ export function AuditPage() {
             spellCheck={false}
             className="max-w-sm"
             placeholder="搜索摘要、目标 ID、请求 ID 或来源地址…"
-            value={search}
+            value={searchInput}
             onChange={(event) => updateParam("search", event.target.value)}
           />
           <Select

@@ -51,7 +51,7 @@ const checkStateFilterOptions = [
 ];
 
 export function TokensPage() {
-  const { page, pageSize, search, status, checkState, updateParam, items, total, totalPages, loading, selected, setSelected, reload } =
+  const { page, pageSize, searchInput, status, checkState, updateParam, items, total, totalPages, loading, selected, setSelected, reload } =
     useAccountList(fetchTokens, "GPT账号加载失败");
   const { jobs, trackJob, clearJob } = useTrackedJobs();
   const [formOpen, setFormOpen] = useState(false);
@@ -176,7 +176,7 @@ export function TokensPage() {
       <Card>
         <div className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-app-border p-3">
           <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <Input aria-label="搜索 GPT账号" name="token-search" autoComplete="off" spellCheck={false} className="max-w-sm" placeholder="搜索名称、邮箱或标注…" value={search} onChange={(event) => updateParam("search", event.target.value)} />
+            <Input aria-label="搜索 GPT账号" name="token-search" autoComplete="off" spellCheck={false} className="max-w-sm" placeholder="搜索名称、邮箱或标注…" value={searchInput} onChange={(event) => updateParam("search", event.target.value)} />
             <Select ariaLabel="GPT账号状态筛选" value={status} onValueChange={(value) => updateParam("status", value)} options={statusFilterOptions} />
             <Select ariaLabel="GPT账号检查结果筛选" value={checkState} onValueChange={(value) => updateParam("check_state", value)} options={checkStateFilterOptions} />
             <IconButton aria-label="刷新列表" title="刷新列表" disabled={loading} onClick={reload}>

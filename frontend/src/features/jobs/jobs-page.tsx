@@ -17,7 +17,7 @@ import {
   Select,
   type Column,
 } from "@/components/ui";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useSearchParam } from "@/hooks/use-search-param";
 import { errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { parsePageSize } from "@/lib/pagination";
@@ -59,12 +59,11 @@ export function JobsPage() {
   const [params, setParams] = useSearchParams();
   const page = Math.max(1, Number(params.get("page") || 1));
   const pageSize = parsePageSize(params.get("page_size"));
-  const search = params.get("search") || "";
-  const debouncedSearch = useDebouncedValue(search, 300);
+  const { search, searchInput, setSearchInput } = useSearchParam();
   const targetKind = params.get("target_kind") || "all";
   const action = params.get("action") || "all";
   const state = params.get("state") || "all";
-  const hasActiveFilters = Boolean(search.trim()) || targetKind !== "all" || action !== "all" || state !== "all";
+  const hasActiveFilters = Boolean(searchInput.trim()) || targetKind !== "all" || action !== "all" || state !== "all";
 
   const [jobs, setJobs] = useState<JobView[]>([]);
   const [total, setTotal] = useState(0);
@@ -80,16 +79,18 @@ export function JobsPage() {
 
   const updateParam = useCallback(
     (key: JobFilterKey, value: string) => {
+      if (key !== "page") setSelected(new Set());
+      if (key === "search") {
+        setSearchInput(value);
+        return;
+      }
       const next = new URLSearchParams(params);
       if (!value || value === "all") next.delete(key);
       else next.set(key, value);
-      if (key !== "page") {
-        next.delete("page");
-        setSelected(new Set());
-      }
+      if (key !== "page") next.delete("page");
       setParams(next);
     },
-    [params, setParams],
+    [params, setParams, setSearchInput],
   );
 
   const resetFilters = useCallback(() => {
@@ -107,7 +108,7 @@ export function JobsPage() {
         const data = await fetchJobs({
           page,
           pageSize,
-          search: debouncedSearch,
+          search,
           targetKind,
           action,
           state,
@@ -127,7 +128,7 @@ export function JobsPage() {
         if (!quiet) setLoading(false);
       }
     },
-    [page, pageSize, debouncedSearch, targetKind, action, state, notify],
+    [page, pageSize, search, targetKind, action, state, notify],
   );
 
   useEffect(() => {
@@ -331,7 +332,7 @@ export function JobsPage() {
             spellCheck={false}
             className="max-w-sm"
             placeholder="搜索任务 ID 或目标账号…"
-            value={search}
+            value={searchInput}
             onChange={(event) => updateParam("search", event.target.value)}
           />
           <Select

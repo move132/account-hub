@@ -11,7 +11,7 @@ export function useAccountList<T extends { id: string }>(
   errorTitle: string,
 ) {
   const params = useUrlListParams();
-  const { page, pageSize, search, debouncedSearch, status, checkState, updateParam } = params;
+  const { page, pageSize, search, status, checkState, updateParam } = params;
   const query = useMemo(() => ({ page, pageSize, search, status, checkState }), [page, pageSize, search, status, checkState]);
   const [version, setVersion] = useState(0);
   const [result, setResult] = useState<{ query: AccountListQuery; version: number; data?: AccountPage<T> }>();
@@ -55,7 +55,6 @@ export function useAccountList<T extends { id: string }>(
   });
 
   useEffect(() => {
-    if (query.search !== debouncedSearch) return;
     const controller = new AbortController();
     void fetchPage(query, controller.signal).then(
       (data) => {
@@ -66,7 +65,7 @@ export function useAccountList<T extends { id: string }>(
       },
     );
     return () => controller.abort();
-  }, [query, version, debouncedSearch, fetchPage]);
+  }, [query, version, fetchPage]);
 
   const data = result?.query === query ? result.data : undefined;
   return {
