@@ -59,7 +59,6 @@ Go 构建会嵌入 `backend/internal/web/dist/`。新检出的源码在这个目
 cd backend
 go test ./...
 cd ..\frontend
-pnpm test
 pnpm typecheck
 pnpm lint
 pnpm build
