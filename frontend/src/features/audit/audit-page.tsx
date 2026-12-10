@@ -115,11 +115,12 @@ export function AuditPage() {
   );
 
   const resetFilters = useCallback(() => {
+    setSearchInput("");
     const next = new URLSearchParams();
     const rawPageSize = params.get("page_size");
     if (rawPageSize) next.set("page_size", rawPageSize);
     setParams(next);
-  }, [params, setParams]);
+  }, [params, setParams, setSearchInput]);
 
   const load = useCallback(async () => {
     setLoading(true);

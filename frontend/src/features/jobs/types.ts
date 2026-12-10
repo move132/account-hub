@@ -18,6 +18,7 @@ export interface JobView {
   succeeded: number;
   failed: number;
   cancelled: number;
+  cancel_requested?: boolean;
   created_by?: string;
   trigger?: "manual" | "api" | "auto";
   created_at: number;

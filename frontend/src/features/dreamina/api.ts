@@ -22,19 +22,19 @@ export function fetchDreaminaAccounts(params: { page: number; pageSize: number; 
   return api<DreaminaPageData>(`/api/v1/dreamina/accounts?${query}`, { signal });
 }
 
-export async function fetchDreaminaAccount(id: string) {
-  const data = await api<{ account: DreaminaView }>(accountPath(id));
+export async function fetchDreaminaAccount(id: string, signal?: AbortSignal) {
+  const data = await api<{ account: DreaminaView }>(accountPath(id), { signal });
   return data.account;
 }
 
-export async function fetchDreaminaAccountForEdit(id: string) {
-  const data = await api<{ account: DreaminaEditView }>(`${accountPath(id)}/edit`);
+export async function fetchDreaminaAccountForEdit(id: string, signal?: AbortSignal) {
+  const data = await api<{ account: DreaminaEditView }>(`${accountPath(id)}/edit`, { signal });
   return data.account;
 }
 
-export function fetchDreaminaAttempts(id: string, params: { page: number; pageSize: number }) {
+export function fetchDreaminaAttempts(id: string, params: { page: number; pageSize: number }, signal?: AbortSignal) {
   const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize) });
-  return api<AttemptPageData<DreaminaAttempt>>(`${accountPath(id)}/attempts?${query}`);
+  return api<AttemptPageData<DreaminaAttempt>>(`${accountPath(id)}/attempts?${query}`, { signal });
 }
 
 export function createDreaminaAccount(form: DreaminaFormValues) {
@@ -64,8 +64,9 @@ export function exportDreaminaSessions() {
   return downloadApiFile("/api/v1/dreamina-exports", { method: "POST", ...jsonBody({}) }, "dreamina_sessions_export.zip");
 }
 
-export async function fetchDreaminaCredit(id: string) {
-  return api<{ balance: string }>(`${accountPath(id)}/credit`);
+export function fetchDreaminaCredit(id: string) {
+  // The server records an account check for this GET, even if the detail view closes.
+  return api<{ balance: string }>(`${accountPath(id)}/credit`, { keepalive: true });
 }
 
 export function claimDreaminaCredit(id: string, idempotencyKey: string) {
@@ -76,7 +77,7 @@ export function claimDreaminaCredit(id: string, idempotencyKey: string) {
   });
 }
 
-export async function fetchDreaminaAssets(id: string, offset: number, count = 50) {
-  const data = await api<{ assets: unknown }>(`${accountPath(id)}/assets?offset=${offset}&count=${count}`);
+export async function fetchDreaminaAssets(id: string, offset: number, count = 50, signal?: AbortSignal) {
+  const data = await api<{ assets: unknown }>(`${accountPath(id)}/assets?offset=${offset}&count=${count}`, { signal });
   return asRecord(data.assets);
 }

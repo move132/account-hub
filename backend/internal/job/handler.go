@@ -139,11 +139,20 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	get := h.manager.Get
-	if r.URL.Query().Get("summary") == "true" {
-		get = h.manager.GetSummary
+	ctx, id, query := r.Context(), r.PathValue("id"), r.URL.Query()
+	var data any
+	var err error
+	if query.Get("summary") != "true" && (query.Has("page") || query.Has("page_size")) {
+		data, err = h.manager.GetPage(ctx, id, queryInt(r, "page", 1), queryInt(r, "page_size", 20))
+	} else {
+		get := h.manager.Get
+		if query.Get("summary") == "true" {
+			get = h.manager.GetSummary
+		}
+		var item Job
+		item, err = get(ctx, id)
+		data = map[string]any{"job": item}
 	}
-	item, err := get(r.Context(), r.PathValue("id"))
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, ErrNotFound) {
@@ -152,7 +161,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		httpserver.Error(w, r, status, "JOB_NOT_FOUND", "任务不存在", nil)
 		return
 	}
-	httpserver.Write(w, http.StatusOK, map[string]any{"job": item}, "查询成功")
+	httpserver.Write(w, http.StatusOK, data, "查询成功")
 }
 
 func (h *Handler) Cancel(w http.ResponseWriter, r *http.Request) {

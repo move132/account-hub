@@ -13,7 +13,7 @@ export function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}
 }
 
-export function normalizeHistoryItems(payload: Record<string, unknown>): HistoryItem[] {
+export function normalizeHistoryItems(payload: Record<string, unknown>, offset = 0): HistoryItem[] {
   const list = Array.isArray(payload.asset_list) ? payload.asset_list : []
   const history: HistoryItem[] = []
   list.forEach((rawItem, groupIndex) => {
@@ -23,7 +23,7 @@ export function normalizeHistoryItems(payload: Record<string, unknown>): History
     if (!kind) return
     const container = asRecord(item[kind])
     const itemList = Array.isArray(container.item_list) ? container.item_list : []
-    const groupId = identifier(item.id, `asset-${groupIndex}`)
+    const groupId = exactIdentifier(item.id) || exactIdentifier(item.asset_id) || `asset-${offset + groupIndex}`
     const media: MediaItem[] = []
     itemList.forEach((rawMedia, index) => {
       const entry = asRecord(rawMedia)
@@ -41,12 +41,12 @@ export function normalizeHistoryItems(payload: Record<string, unknown>): History
     resources.forEach((rawResource, index) => {
       const resource = asRecord(rawResource)
       const imageInfo = asRecord(resource.image_info)
-      const id = stringValue(imageInfo.image_uri) || identifier(resource.id, "")
+      const hasId = Boolean(stringValue(imageInfo.image_uri) || stringValue(resource.id)) || typeof resource.id === "number"
       const imageUrl = safeMediaURL(stringValue(imageInfo.image_url))
         || safeMediaURL(firstString(asRecordArray(imageInfo.large_images), "image_url"))
         || safeMediaURL(stringValue(resource.image_url))
         || safeMediaURL(stringValue(imageInfo.image_uri))
-      if (id || imageUrl) resourceCount += 1
+      if (hasId || imageUrl) resourceCount += 1
       if (imageUrl) uploadedImages.push({ id: `upload-${kind}-${groupId}-${index}`, type: "image", url: imageUrl, source: "uploaded" })
     })
     history.push({
@@ -79,7 +79,10 @@ export function mergeHistoryItems(current: HistoryItem[], next: HistoryItem[]) {
 function asRecordArray(value: unknown): Record<string, unknown>[] { return Array.isArray(value) ? value.map(asRecord) : [] }
 function firstString(items: Record<string, unknown>[], key: string) { return items.map((item) => stringValue(item[key])).find(Boolean) || "" }
 function stringValue(value: unknown) { return typeof value === "string" ? value : "" }
-function identifier(value: unknown, fallback: string) { return typeof value === "string" || typeof value === "number" ? String(value) : fallback }
+function exactIdentifier(value: unknown) {
+  if (typeof value === "string") return value
+  return typeof value === "number" && Number.isSafeInteger(value) ? String(value) : ""
+}
 function normalizePrompt(value: string) {
   const separator = value.indexOf("#")
   return (separator >= 0 ? value.slice(separator + 1) : value).trim()

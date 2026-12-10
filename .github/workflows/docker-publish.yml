@@ -1,6 +1,7 @@
 name: Build and Push Docker Image
 
 on:
+  pull_request:
   push:
     branches:
       - main
@@ -12,7 +13,49 @@ env:
   GHCR_IMAGE: ghcr.io/move132/account-hub #ghcr.io/${{ github.repository }}
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Test backend in development mode
+        working-directory: backend
+        run: go test ./...
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Check and build frontend
+        working-directory: frontend
+        run: |
+          corepack enable pnpm
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm test
+          pnpm typecheck
+          pnpm lint
+          pnpm build
+
+      - name: Verify embedded production assets
+        working-directory: backend
+        env:
+          ACCOUNT_HUB_VITE_DIST: ${{ github.workspace }}/frontend/dist
+        run: |
+          test -s ../frontend/dist/index.html
+          cp -R ../frontend/dist/. internal/web/dist/
+          go test -count=1 ./internal/web
+          go build -o "$RUNNER_TEMP/account-hub" ./cmd/account-hub
+
   build-and-push:
+    needs: verify
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -21,6 +64,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

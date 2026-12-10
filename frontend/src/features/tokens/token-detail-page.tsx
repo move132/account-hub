@@ -1,73 +1,51 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import HardDrive from "lucide-react/dist/esm/icons/hard-drive.mjs";
 import { AttemptHistoryCard, DetailInfoItem, formatAccountError } from "@/components/shared";
 import { Badge, Button, Card, CardHeader, ConfirmDialog, Dialog, LoadingPanel, PageHeader } from "@/components/ui";
-import { useAttemptHistory } from "@/hooks/use-attempt-history";
+import { useAccountDetail } from "@/hooks/use-account-detail";
 import { errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { accountStatusLabel, accountStatusTone, checkStateLabel, checkStateTone } from "@/lib/status";
 import { useToast } from "@/providers/toast-provider";
 import { deleteToken, fetchToken, fetchTokenAttempts, fetchTokenForEdit, runTokenAction } from "./api";
 import { TokenFormDialog } from "./components/token-form-dialog";
-import type { TokenEditView, TokenView } from "./types";
 
 const TokenContentDialog = lazy(() => import("./components/token-content-dialog"));
 
 export function TokenDetailPage() {
   const { id = "" } = useParams();
+  return <TokenDetail key={id} id={id} />;
+}
+
+function TokenDetail({ id }: { id: string }) {
   const navigate = useNavigate();
-  const [item, setItem] = useState<TokenView | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { item, loading, history, editing, formOpen, setFormOpen, openEdit, reload, isActive } =
+    useAccountDetail(id, fetchToken, fetchTokenForEdit, fetchTokenAttempts);
   const [contentOpen, setContentOpen] = useState(false);
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<TokenEditView | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const { notify } = useToast();
-  const history = useAttemptHistory(id, fetchTokenAttempts);
-
-  const loadAccount = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      setItem(await fetchToken(id));
-    } catch (error) {
-      notify("加载失败", errorMessage(error), "danger");
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [id, notify]);
-
-  useEffect(() => { void loadAccount(); }, [loadAccount]);
 
   const run = async (action: "checks" | "refreshes") => {
     try {
       await runTokenAction(id, action);
-      notify("操作完成");
+      if (isActive()) notify("操作完成");
     } catch (error) {
-      notify("操作失败", errorMessage(error), "danger");
+      if (isActive()) notify("操作失败", errorMessage(error), "danger");
     } finally {
-      history.reloadFirstPage();
-      await loadAccount(true);
-    }
-  };
-
-  const openEdit = async () => {
-    try {
-      setEditing(await fetchTokenForEdit(id));
-      setFormOpen(true);
-    } catch (error) {
-      notify("加载编辑信息失败", errorMessage(error), "danger");
+      await reload();
     }
   };
 
   const remove = async () => {
     try {
       await deleteToken(id);
+      if (!isActive()) return;
       notify("GPT账号已删除");
       setDeleteOpen(false);
       navigate("/tokens");
     } catch (error) {
-      notify("删除失败", errorMessage(error), "danger");
+      if (isActive()) notify("删除失败", errorMessage(error), "danger");
     }
   };
 
@@ -112,7 +90,7 @@ export function TokenDetailPage() {
         </dl>
       </Card>
       <AttemptHistoryCard history={history} />
-      <TokenFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={() => { history.reloadFirstPage(); void loadAccount(true); }} />
+      <TokenFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={reload} />
       <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} title="删除 GPT账号" description={`确定删除 ${displayLabel}？凭据将立即删除。`} confirmLabel="删除" danger onConfirm={() => void remove()} />
     </>
   );

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Copy from "lucide-react/dist/esm/icons/copy.mjs";
 import Images from "lucide-react/dist/esm/icons/images.mjs";
 import List from "lucide-react/dist/esm/icons/list.mjs";
@@ -7,7 +7,8 @@ import { errorMessage } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { useToast } from "@/providers/toast-provider";
 import { fetchDreaminaAssets } from "../api";
-import { flattenHistoryMedia, mergeHistoryItems, normalizeHistoryItems, type HistoryItem, type MediaItem } from "../media";
+import { createAssetPager, initialAssetHistory } from "../asset-pager";
+import { flattenHistoryMedia, type HistoryItem, type MediaItem } from "../media";
 
 interface DreaminaAssetsDialogProps {
   open: boolean;
@@ -23,107 +24,84 @@ const viewModeOptions: ReadonlyArray<SegmentedOption<HistoryViewMode>> = [
   { value: "media", label: <><Images aria-hidden="true" className="size-3.5" />仅媒体</> },
 ];
 
-export function DreaminaAssetsDialog({ open, onOpenChange, accountId, email, hasSessionId }: DreaminaAssetsDialogProps) {
-  const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [assetOffset, setAssetOffset] = useState(0);
-  const [hasMoreAssets, setHasMoreAssets] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  const [loading, setLoading] = useState(false);
+export function DreaminaAssetsDialog(props: DreaminaAssetsDialogProps) {
   const [viewMode, setViewMode] = useState<HistoryViewMode>("detail");
+  if (!props.open) return null;
+  return <DreaminaAssets key={`${props.accountId}:${props.hasSessionId}`} {...props} viewMode={viewMode} setViewMode={setViewMode} />;
+}
+
+function DreaminaAssets({ open, onOpenChange, accountId, email, hasSessionId, viewMode, setViewMode }: DreaminaAssetsDialogProps & {
+  viewMode: HistoryViewMode;
+  setViewMode: (mode: HistoryViewMode) => void;
+}) {
+  const [{ items: history, nextOffset, loaded, loading }, setHistory] = useState(initialAssetHistory);
+  const hasMoreAssets = loaded && nextOffset !== null;
   const [previewImageId, setPreviewImageId] = useState<string | null>(null);
-  const loadMoreRef = useRef(false);
+  const pager = useRef<ReturnType<typeof createAssetPager> | null>(null);
+  const navigation = useRef<AbortController | null>(null);
   const { notify } = useToast();
   const media = useMemo(() => flattenHistoryMedia(history), [history]);
 
-  useEffect(() => {
-    if (!open) { setPreviewImageId(null); setLoading(false); return; }
-    setHistory([]); setAssetOffset(0); setHasMoreAssets(false); setLoaded(false); setPreviewImageId(null);
+  useLayoutEffect(() => {
     if (!accountId || !hasSessionId) return;
-
-    let ignore = false;
-    const loadInitial = async () => {
-      setLoading(true);
-      try {
-        const page = await fetchDreaminaAssets(accountId, 0);
-        if (ignore) return;
-        setHistory(normalizeHistoryItems(page));
-        const listCount = Array.isArray(page.asset_list) ? page.asset_list.length : 0;
-        setAssetOffset(typeof page.next_offset === "number" ? page.next_offset : listCount);
-        setHasMoreAssets(Boolean(page.has_more));
-        setLoaded(true);
-      } catch (error) {
-        if (!ignore) notify("历史作品加载失败", errorMessage(error), "danger");
-      } finally {
-        if (!ignore) setLoading(false);
-      }
+    const current = createAssetPager(
+      (offset, signal) => fetchDreaminaAssets(accountId, offset, undefined, signal),
+      setHistory,
+      (error) => notify("历史作品加载失败", errorMessage(error), "danger"),
+    );
+    pager.current = current;
+    void current.loadNext();
+    return () => {
+      current.abort();
+      navigation.current?.abort();
+      pager.current = null;
     };
-    void loadInitial();
-    return () => { ignore = true; };
-  }, [accountId, hasSessionId, notify, open]);
-
-  const loadMore = async () => {
-    if (loading || loadMoreRef.current || !accountId || !hasSessionId) {
-      return { media: [] as MediaItem[], hasMore: false };
-    }
-    loadMoreRef.current = true;
-    setLoading(true);
-    try {
-      const page = await fetchDreaminaAssets(accountId, assetOffset);
-      const next = normalizeHistoryItems(page);
-      setHistory((current) => mergeHistoryItems(current, next));
-      const listCount = Array.isArray(page.asset_list) ? page.asset_list.length : 0;
-      setAssetOffset(typeof page.next_offset === "number" ? page.next_offset : assetOffset + listCount);
-      setHasMoreAssets(Boolean(page.has_more));
-      setLoaded(true);
-      return { media: flattenHistoryMedia(next, { includeUploads: viewMode === "detail" }), hasMore: Boolean(page.has_more) };
-    } catch (error) {
-      notify("历史作品加载失败", errorMessage(error), "danger");
-      return { media: [] as MediaItem[], hasMore: false };
-    } finally {
-      loadMoreRef.current = false;
-      setLoading(false);
-    }
-  };
+  }, [accountId, hasSessionId, notify]);
 
   const previewImages = useMemo(() => flattenHistoryMedia(history, { includeUploads: viewMode === "detail" }).filter((item) => item.type === "image"), [history, viewMode]);
   const previewIndex = previewImageId ? previewImages.findIndex((item) => item.id === previewImageId) : -1;
   const previewImage = previewIndex >= 0 ? previewImages[previewIndex] : null;
 
   useEffect(() => {
-    if (!previewImage || loading || !hasMoreAssets || previewIndex < previewImages.length - 5) return;
-    void loadMore();
-  }, [accountId, assetOffset, hasMoreAssets, hasSessionId, loading, previewImage, previewIndex, previewImages.length]);
+    if (hasMoreAssets && previewIndex >= 0 && previewIndex >= previewImages.length - 5) {
+      void pager.current?.loadNext();
+    }
+  }, [hasMoreAssets, previewIndex, previewImages.length]);
 
-  const openPreview = (item: MediaItem) => { if (item.type === "image") setPreviewImageId(item.id); };
+  const selectPreview = (id: string | null) => {
+    navigation.current?.abort();
+    setPreviewImageId(id);
+  };
+
+  const openPreview = (item: MediaItem) => { if (item.type === "image") selectPreview(item.id); };
 
   const advancePreview = async () => {
-    if (previewIndex < previewImages.length - 1) {
-      setPreviewImageId(previewImages[previewIndex + 1].id);
+    if (!previewImageId || !pager.current) return;
+    const loadedImage = previewImages[previewIndex + 1];
+    if (loadedImage) {
+      selectPreview(loadedImage.id);
       return;
     }
-    if (!hasMoreAssets || loading) return;
-    let more: boolean = hasMoreAssets;
-    for (let page = 0; page < 20 && more; page += 1) {
-      const added = await loadMore();
-      const nextImage = added.media.find((item) => item.type === "image");
-      if (nextImage) { setPreviewImageId(nextImage.id); return; }
-      more = added.hasMore;
-    }
+    navigation.current?.abort();
+    const controller = new AbortController();
+    navigation.current = controller;
+    const next = await pager.current.nextImage(previewImageId, viewMode === "detail", controller.signal);
+    if (next && !controller.signal.aborted) setPreviewImageId(next.id);
   };
 
   const copyPrompt = async (prompt: string) => {
+    const current = pager.current;
     try {
       await copyText(prompt);
-      notify("提示词已复制");
+      if (current === pager.current) notify("提示词已复制");
     } catch {
-      notify("复制失败", "请检查浏览器剪贴板权限", "warning");
+      if (current === pager.current) notify("复制失败", "请检查浏览器剪贴板权限", "warning");
     }
   };
 
   return (
     <Dialog open={open} modal={!previewImage} onOpenChange={(nextOpen) => {
       if (!nextOpen && previewImage) return;
-      if (!nextOpen) setPreviewImageId(null);
       onOpenChange(nextOpen);
     }} title="历史作品" description={email} contentClassName={previewImage ? "hidden" : "w-[min(96vw,1200px)]"}>
       {!hasSessionId ? <EmptyState title="无 Session ID" description="该账号无法加载历史作品" /> : (
@@ -131,15 +109,15 @@ export function DreaminaAssetsDialog({ open, onOpenChange, accountId, email, has
           {previewImage ? (
             <ImagePreview image={{ url: previewImage.url, label: previewImage.source === "uploaded" ? "即梦上传图片" : "即梦历史作品" }}
               index={previewIndex} total={previewImages.length} canPrevious={previewIndex > 0} canNext={previewIndex < previewImages.length - 1 || hasMoreAssets}
-              nextLoading={loading} onPrevious={previewImages.length > 1 ? () => { if (previewIndex > 0) setPreviewImageId(previewImages[previewIndex - 1].id); } : undefined}
-              onNext={previewImages.length > 0 ? advancePreview : undefined} onClose={() => setPreviewImageId(null)} />
+              nextLoading={loading && previewIndex === previewImages.length - 1} onPrevious={previewImages.length > 1 ? () => { if (previewIndex > 0) selectPreview(previewImages[previewIndex - 1].id); } : undefined}
+              onNext={previewImages.length > 0 ? advancePreview : undefined} onClose={() => selectPreview(null)} />
           ) : (
             <>
               {history.length > 0 && <div className="mb-3 flex justify-end"><SegmentedControl ariaLabel="历史记录显示方式" value={viewMode} onChange={setViewMode} options={viewModeOptions} /></div>}
               {loading && !loaded ? <LoadingPanel label="加载历史作品" /> : history.length === 0 ? <EmptyState title={loaded ? "暂无历史作品" : "尚未加载历史作品"} /> : viewMode === "media" ? <MediaOnlyGrid media={media} onPreview={openPreview} /> : <HistoryDetailGrid items={history} onPreview={openPreview} onCopyPrompt={copyPrompt} />}
             </>
           )}
-          {hasMoreAssets && <div className="mt-4 flex justify-center border-t border-app-border pt-4"><Button disabled={loading} onClick={() => void loadMore()}>{loading ? "加载中..." : "加载更多"}</Button></div>}
+          {hasMoreAssets && <div className="mt-4 flex justify-center border-t border-app-border pt-4"><Button disabled={loading} onClick={() => void pager.current?.loadNext()}>{loading ? "加载中..." : "加载更多"}</Button></div>}
         </>
       )}
     </Dialog>

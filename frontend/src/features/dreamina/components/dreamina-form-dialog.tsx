@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useState, type FormEvent } from "react";
 import { Button, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
+import { createLatestRequest } from "@/lib/latest-request";
 import { useToast } from "@/providers/toast-provider";
 import { createDreaminaAccount, updateDreaminaAccount } from "../api";
 import type { DreaminaEditView, DreaminaFormValues } from "../types";
@@ -24,7 +25,10 @@ export function DreaminaFormDialog({
 }) {
   const [form, setForm] = useState<DreaminaFormValues>({ ...emptyForm });
   const [saving, setSaving] = useState(false);
+  const [saveRequest] = useState(createLatestRequest);
   const { notify } = useToast();
+
+  useLayoutEffect(() => saveRequest.abort, [saveRequest]);
 
   useEffect(() => {
     if (!open) return;
@@ -38,17 +42,16 @@ export function DreaminaFormDialog({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setSaving(true);
-    try {
-      if (editing) await updateDreaminaAccount(editing.id, form);
-      else await createDreaminaAccount(form);
-      onOpenChange(false);
-      notify(editing ? "即梦账号已更新" : "即梦账号已创建");
-      await onSaved();
-    } catch (error) {
-      notify("保存失败", errorMessage(error), "danger");
-    } finally {
-      setSaving(false);
-    }
+    await saveRequest.run(
+      () => editing ? updateDreaminaAccount(editing.id, form) : createDreaminaAccount(form),
+      async () => {
+        onOpenChange(false);
+        notify(editing ? "即梦账号已更新" : "即梦账号已创建");
+        await onSaved();
+      },
+      (error) => notify("保存失败", errorMessage(error), "danger"),
+      () => setSaving(false),
+    );
   };
 
   return (

@@ -49,6 +49,8 @@ pnpm install --ignore-scripts
 pnpm dev
 ```
 
+Go 构建会嵌入 `backend/internal/web/dist/`。新检出的源码在这个目录中提供一张开发提示页，可直接编译运行。打开 <http://localhost:8501> 使用 Vite 开发页面，<http://localhost:8500> 显示启动提示。
+
 运行时数据固定写入 `backend/data/account-hub.db`。请勿将 `backend/data/` 或 `.env` 提交到版本库或复制进镜像。
 
 ## 检查与构建
@@ -63,7 +65,9 @@ pnpm lint
 pnpm build
 ```
 
-生产构建：
+`pnpm build` 将生产页面和静态资源写入 `frontend/dist/`。Docker 和 CI 在各自的构建目录中把这些文件复制到 `backend/internal/web/dist/`，用生产入口覆盖开发提示页，再通过普通的 `go build` 将它们嵌入可执行文件。
+
+在项目根目录运行以下命令构建并启动生产镜像，然后打开 <http://localhost:8500>。
 
 ```powershell
 docker compose -f compose-local.yaml build
@@ -78,6 +82,8 @@ docker compose up -d
 ```
 
 `compose.yaml` 使用 GHCR 预构建镜像，`compose-local.yaml` 用于本地构建。
+
+GitHub Actions 在 PR、推送 `main`、推送 `v*` 标签及手动触发时执行上述检查。生产打包测试读取本次 Vite 构建的入口，检查深链接、JS 和 CSS 的 HTTP 状态与 MIME 类型，以及缺失资源的 404 响应。发布作业在推送或手动触发且检查通过后，将 `linux/amd64` 与 `linux/arm64` 镜像推送至 GHCR。
 
 ## 账号总览
 
@@ -103,7 +109,7 @@ Example,access-token-value,session-token-value,描述
 Another,another-access-token-value,,
 ```
 
-点击“预览”可查看新增、重复和格式错误的行。导入按 Access Token 去重，跳过文件内及数据库中已有的 Token；名称相同但 Access Token 不同的记录仍会新增。勾选列表记录后点击“导出选中”，会下载 `access_tokens_时间戳.txt`，每行一个 Access Token 明文，请妥善保管。
+点击“预览”可查看新增、重复和无效的行。导入先按 Access Token 去重，跳过文件内和数据库中已有的记录。待新增的记录若与其他账号或文件中的新增行共用非空 Session Token，预检会标记冲突，需要修正后再提交。同名账号可以分别导入。勾选列表记录后点击“导出选中”，会下载 `access_tokens_时间戳.txt`，每行一个 Access Token 明文，请妥善保管。
 
 即梦 Session 支持直接粘贴内容，或上传 `.txt` / `.csv` 文件。每行一个 Session，无需表头，描述可省略：
 
@@ -122,6 +128,12 @@ user@example.com,password-value,session-value,,enabled,
 ```
 
 即梦点击“导出启用 Session”会下载 ZIP：每 300 个启用且非空的 Session ID 生成一个范围命名的 TXT，并额外生成包含全部 Session 的 `session-all.txt`；文件内使用 `|` 分隔 Session ID。
+
+## 任务记录
+
+任务详情每页显示 20 个条目，执行期间每 3 秒读取摘要，进度变更时更新当前页。`GET /api/v1/jobs/{id}?summary=true` 读取摘要，`?page=2&page_size=20` 返回指定页。省略查询参数仍返回完整详情。
+
+自动刷新在执行前再次检查开关、账号状态和到期时间。条件已变化的条目记为 `cancelled`，错误码为 `SKIPPED`，详情会显示跳过原因。已保存新凭据的 GPT 任务在恢复后继续资料校验。
 
 ## 实时日志
 

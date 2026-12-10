@@ -4,20 +4,29 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"account-hub/internal/dreamina"
 	"account-hub/internal/job"
 	"account-hub/internal/settings"
 	"account-hub/internal/token"
+	"account-hub/pkg/refreshpolicy"
 )
 
 func registerExecutors(manager *job.Manager, settingRepository *settings.Repository, tokens *token.Service, dreaminaService *dreamina.Service) {
 	register := func(kind, action string, execute job.Executor, delay job.Delay) {
 		manager.Register(kind, action, func(ctx context.Context, id string, payload json.RawMessage) error {
+			if execution, ok := job.ExecutionFromContext(ctx); action == "refresh" && ok && execution.Scheduled {
+				ctx = refreshpolicy.WithScheduled(ctx)
+			}
 			err := execute(ctx, id, payload)
 			if err == nil {
 				return nil
+			}
+			var reason refreshpolicy.SkipReason
+			if errors.As(err, &reason) {
+				return job.Skipped(reason)
 			}
 			code := token.ErrorCode(err)
 			if kind == "dreamina" {
@@ -38,11 +47,7 @@ func registerExecutors(manager *job.Manager, settingRepository *settings.Reposit
 		return err
 	}, nil)
 	register("token", "refresh", func(ctx context.Context, id string, _ json.RawMessage) error {
-		refreshCtx := token.WithOperationKey(ctx, jobOperationKey(ctx))
-		if execution, ok := job.ExecutionFromContext(ctx); ok && execution.Scheduled {
-			refreshCtx = token.WithAutoRefresh(refreshCtx)
-		}
-		_, err := tokens.Refresh(refreshCtx, id)
+		_, err := tokens.Refresh(token.WithOperationKey(ctx, jobOperationKey(ctx)), id)
 		return err
 	}, func(ctx context.Context) time.Duration {
 		policy, err := settingRepository.Snapshot(ctx)

@@ -22,7 +22,6 @@ import (
 	"account-hub/internal/settings"
 	"account-hub/internal/storage"
 	"account-hub/internal/token"
-	"account-hub/internal/web"
 	"account-hub/pkg/chatgpt"
 	dreaminasdk "account-hub/pkg/dreamina"
 	"account-hub/pkg/httpserver"
@@ -143,19 +142,6 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 	auditHandler := audit.NewHandler(auditRepository)
 	runtimeLogHandler := runtimelog.NewHandler(runtimeLogs, authRepository)
 	idempotencyStore := idempotency.NewStore(db)
-	idempotencyMiddleware := idempotency.New(db)
-	mutation := func(handler http.Handler) http.Handler {
-		return authHandler.RequireMutation(idempotencyMiddleware.Wrap(handler))
-	}
-	tokenRead := func(handler http.Handler) http.Handler {
-		return apiKeyMiddleware.Allow(handler, authHandler.Require(handler))
-	}
-	tokenMutation := func(handler http.Handler) http.Handler {
-		return apiKeyMiddleware.Allow(handler, authHandler.RequireMutation(handler))
-	}
-	tokenCommand := func(handler http.Handler) http.Handler {
-		return tokenMutation(idempotencyMiddleware.Wrap(handler))
-	}
 
 	application := &Application{
 		config: config, logger: logger, runtimeLogs: runtimeLogs,
@@ -172,80 +158,15 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 			return errors.Join(sessionErr, keyErr)
 		},
 	}
-	mux := http.NewServeMux()
-	overviewHandler := overview.NewHandler(db)
-	mux.Handle("GET /api/v1/overview", authHandler.Require(http.HandlerFunc(overviewHandler.Get)))
-	mux.Handle("GET /api/v1/overview/job-stats", authHandler.Require(http.HandlerFunc(overviewHandler.JobStats)))
-	mux.HandleFunc("POST /api/v1/auth/login", authHandler.Login)
-	mux.Handle("POST /api/v1/auth/logout", authHandler.RequireMutation(http.HandlerFunc(authHandler.Logout)))
-	mux.Handle("GET /api/v1/auth/session", authHandler.Require(http.HandlerFunc(authHandler.CurrentSession)))
-	mux.Handle("POST /api/v1/auth/password", authHandler.RequireMutation(http.HandlerFunc(authHandler.ChangePassword)))
-
-	mux.Handle("GET /api/v1/tokens", tokenRead(http.HandlerFunc(tokenHandler.List)))
-	mux.Handle("POST /api/v1/tokens", tokenCommand(http.HandlerFunc(tokenHandler.Create)))
-	mux.Handle("GET /api/v1/tokens/by-email", tokenRead(http.HandlerFunc(tokenHandler.GetByEmail)))
-	mux.Handle("GET /api/v1/tokens/{id}", tokenRead(http.HandlerFunc(tokenHandler.Get)))
-	mux.Handle("GET /api/v1/tokens/{id}/edit", authHandler.Require(http.HandlerFunc(tokenHandler.GetForEdit)))
-	mux.Handle("POST /api/v1/tokens/{id}", tokenMutation(http.HandlerFunc(tokenHandler.Update)))
-	mux.Handle("DELETE /api/v1/tokens/{id}", tokenMutation(http.HandlerFunc(tokenHandler.Delete)))
-	mux.Handle("POST /api/v1/tokens/{id}/checks", tokenCommand(http.HandlerFunc(tokenHandler.Check)))
-	mux.Handle("POST /api/v1/tokens/{id}/refreshes", tokenCommand(http.HandlerFunc(tokenHandler.Refresh)))
-	mux.Handle("GET /api/v1/tokens/{id}/attempts", authHandler.Require(http.HandlerFunc(tokenHandler.Attempts)))
-	mux.Handle("GET /api/v1/tokens/{id}/storage", authHandler.Require(http.HandlerFunc(tokenContentHandler.Storage)))
-	mux.Handle("GET /api/v1/tokens/{id}/library/files", authHandler.Require(http.HandlerFunc(tokenContentHandler.Files)))
-	mux.Handle("POST /api/v1/tokens/{id}/library/deletions", mutation(http.HandlerFunc(tokenContentHandler.DeleteFiles)))
-	mux.Handle("GET /api/v1/tokens/{id}/conversations", authHandler.Require(http.HandlerFunc(tokenContentHandler.Conversations)))
-	mux.Handle("GET /api/v1/tokens/{id}/conversations/{conversation_id}", authHandler.Require(http.HandlerFunc(tokenContentHandler.Conversation)))
-	mux.Handle("GET /api/v1/tokens/{id}/files/{file_id}/image", authHandler.Require(http.HandlerFunc(tokenContentHandler.Image)))
-	mux.Handle("POST /api/v1/token-imports", mutation(http.HandlerFunc(tokenHandler.Import)))
-	mux.Handle("POST /api/v1/token-exports", authHandler.RequireMutation(http.HandlerFunc(tokenHandler.Export)))
-	mux.Handle("POST /api/v1/token-batch-jobs", authHandler.RequireMutation(jobHandler.Create("token")))
-
-	mux.Handle("GET /api/v1/dreamina/accounts", authHandler.Require(http.HandlerFunc(dreaminaHandler.List)))
-	mux.Handle("POST /api/v1/dreamina/accounts", mutation(http.HandlerFunc(dreaminaHandler.Create)))
-	mux.Handle("GET /api/v1/dreamina/accounts/{id}", authHandler.Require(http.HandlerFunc(dreaminaHandler.Get)))
-	mux.Handle("GET /api/v1/dreamina/accounts/{id}/edit", authHandler.Require(http.HandlerFunc(dreaminaHandler.GetForEdit)))
-	mux.Handle("POST /api/v1/dreamina/accounts/{id}", authHandler.RequireMutation(http.HandlerFunc(dreaminaHandler.Update)))
-	mux.Handle("DELETE /api/v1/dreamina/accounts/{id}", authHandler.RequireMutation(http.HandlerFunc(dreaminaHandler.Delete)))
-	mux.Handle("POST /api/v1/dreamina/accounts/{id}/checks", mutation(http.HandlerFunc(dreaminaHandler.Check)))
-	mux.Handle("POST /api/v1/dreamina/accounts/{id}/refreshes", mutation(http.HandlerFunc(dreaminaHandler.Refresh)))
-	mux.Handle("GET /api/v1/dreamina/accounts/{id}/attempts", authHandler.Require(http.HandlerFunc(dreaminaHandler.Attempts)))
-	mux.Handle("GET /api/v1/dreamina/accounts/{id}/credit", authHandler.Require(http.HandlerFunc(dreaminaHandler.Credit)))
-	mux.Handle("POST /api/v1/dreamina/accounts/{id}/credit-claims", mutation(http.HandlerFunc(dreaminaHandler.ClaimCredit)))
-	mux.Handle("GET /api/v1/dreamina/accounts/{id}/assets", authHandler.Require(http.HandlerFunc(dreaminaHandler.Assets)))
-	mux.Handle("POST /api/v1/dreamina-imports", mutation(http.HandlerFunc(dreaminaHandler.Import)))
-	mux.Handle("POST /api/v1/dreamina-exports", authHandler.RequireMutation(http.HandlerFunc(dreaminaHandler.Export)))
-	mux.Handle("POST /api/v1/dreamina-batch-jobs", authHandler.RequireMutation(jobHandler.Create("dreamina")))
-
-	mux.Handle("GET /api/v1/jobs", authHandler.Require(http.HandlerFunc(jobHandler.List)))
-	mux.Handle("DELETE /api/v1/jobs", authHandler.RequireMutation(http.HandlerFunc(jobHandler.DeleteBatch)))
-	mux.Handle("GET /api/v1/jobs/{id}", authHandler.Require(http.HandlerFunc(jobHandler.Get)))
-	mux.Handle("DELETE /api/v1/jobs/{id}", authHandler.RequireMutation(http.HandlerFunc(jobHandler.Delete)))
-	mux.Handle("POST /api/v1/jobs/{id}/cancellations", authHandler.RequireMutation(http.HandlerFunc(jobHandler.Cancel)))
-	mux.Handle("GET /api/v1/settings", authHandler.Require(http.HandlerFunc(settingHandler.Get)))
-	mux.Handle("POST /api/v1/settings", authHandler.RequireMutation(http.HandlerFunc(settingHandler.Patch)))
-	mux.Handle("POST /api/v1/settings/wecom-test", authHandler.RequireMutation(http.HandlerFunc(settingHandler.TestWeCom)))
-	mux.Handle("POST /api/v1/history-log-cleanups", authHandler.RequireMutation(http.HandlerFunc(settingHandler.CleanupHistory)))
-	mux.Handle("GET /api/v1/audit-logs", authHandler.Require(http.HandlerFunc(auditHandler.List)))
-	mux.Handle("GET /api/v1/runtime-logs/stream", authHandler.Require(http.HandlerFunc(runtimeLogHandler.Stream)))
-
-	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, r *http.Request) {
-		httpserver.Write(w, http.StatusOK, map[string]any{"status": "live"}, "服务正常")
-	})
-	mux.HandleFunc("GET /health/ready", func(w http.ResponseWriter, r *http.Request) {
-		if err := application.ready(r.Context()); err != nil {
-			httpserver.Error(w, r, http.StatusServiceUnavailable, "SERVICE_NOT_READY", "服务尚未就绪", nil)
-			return
-		}
-		httpserver.Write(w, http.StatusOK, map[string]any{"status": "ready"}, "服务就绪")
-	})
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		httpserver.Error(w, r, http.StatusNotFound, "ROUTE_NOT_FOUND", "接口不存在", nil)
-	})
-	mux.Handle("/", web.Handler())
+	handlers := routeHandlers{
+		auth: authHandler, apiKeys: apiKeyMiddleware, idempotency: idempotency.New(db),
+		tokens: tokenHandler, tokenContent: tokenContentHandler, dreamina: dreaminaHandler,
+		jobs: jobHandler, overview: overview.NewHandler(db), settings: settingHandler,
+		audit: auditHandler, runtimeLogs: runtimeLogHandler,
+	}
 
 	application.server = &http.Server{
-		Addr: config.ListenAddress, Handler: httpserver.Middleware(logger, mux),
+		Addr: config.ListenAddress, Handler: httpserver.Middleware(logger, handlers.mux(application.ready)),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 35 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	return application, nil

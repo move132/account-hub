@@ -6,6 +6,7 @@ import { Checkbox, Select } from "./controls";
 import { EmptyState } from "./feedback";
 
 const pageSizeOptions = PAGE_SIZES.map((value) => ({ value: String(value), label: `${value} / 页` }));
+const pageButtonClass = "aria-disabled:pointer-events-none aria-disabled:opacity-45 focus-visible:ring-2 focus-visible:ring-app-ring/40";
 
 export function Pagination({
   page,
@@ -20,6 +21,8 @@ export function Pagination({
   pageSize?: number;
   onPageSizeChange?: (pageSize: number) => void;
 }) {
+  const hasPrevious = page > 1;
+  const hasNext = page < totalPages;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-app-border px-4 py-2 text-xs text-app-subtle">
       <span>
@@ -34,10 +37,16 @@ export function Pagination({
             options={pageSizeOptions}
           />
         )}
-        <Button size="sm" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
+        <Button
+          type="button" size="sm" className={pageButtonClass} aria-disabled={!hasPrevious} tabIndex={hasPrevious ? undefined : -1}
+          onClick={() => { if (hasPrevious) onPageChange(page - 1); }}
+        >
           上一页
         </Button>
-        <Button size="sm" disabled={page >= totalPages} onClick={() => onPageChange(page + 1)}>
+        <Button
+          type="button" size="sm" className={pageButtonClass} aria-disabled={!hasNext} tabIndex={hasNext ? undefined : -1}
+          onClick={() => { if (hasNext) onPageChange(page + 1); }}
+        >
           下一页
         </Button>
       </div>

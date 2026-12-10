@@ -34,19 +34,19 @@ export function fetchTokens(params: { page: number; pageSize: number; search: st
   return api<TokenPageData>(`/api/v1/tokens?${query}`, { signal });
 }
 
-export async function fetchToken(id: string) {
-  const data = await api<{ token: TokenView }>(`/api/v1/tokens/${encodeURIComponent(id)}`);
+export async function fetchToken(id: string, signal?: AbortSignal) {
+  const data = await api<{ token: TokenView }>(`/api/v1/tokens/${encodeURIComponent(id)}`, { signal });
   return data.token;
 }
 
-export async function fetchTokenForEdit(id: string) {
-  const data = await api<{ token: TokenEditView }>(`/api/v1/tokens/${encodeURIComponent(id)}/edit`);
+export async function fetchTokenForEdit(id: string, signal?: AbortSignal) {
+  const data = await api<{ token: TokenEditView }>(`/api/v1/tokens/${encodeURIComponent(id)}/edit`, { signal });
   return data.token;
 }
 
-export function fetchTokenAttempts(id: string, params: { page: number; pageSize: number }) {
+export function fetchTokenAttempts(id: string, params: { page: number; pageSize: number }, signal?: AbortSignal) {
   const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize) });
-  return api<AttemptPageData<TokenAttempt>>(`/api/v1/tokens/${encodeURIComponent(id)}/attempts?${query}`);
+  return api<AttemptPageData<TokenAttempt>>(`/api/v1/tokens/${encodeURIComponent(id)}/attempts?${query}`, { signal });
 }
 
 export function createToken(form: TokenFormValues) {

@@ -1,54 +1,33 @@
 package dreamina
 
 import (
-	"bufio"
 	"context"
-	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
 
-	"account-hub/internal/job"
+	"account-hub/internal/accountimport"
 	"account-hub/pkg/apperror"
 	"account-hub/pkg/security"
 )
 
-type importRow struct {
-	Line            int         `json:"line"`
-	Input           CreateInput `json:"input"`
-	Errors          []string    `json:"errors"`
-	Duplicate       bool        `json:"duplicate"`
-	DuplicateReason string      `json:"duplicate_reason"`
-}
+type importRow = accountimport.Row[CreateInput]
 
 func parseImport(reader io.Reader) ([]importRow, error) {
-	buffered := bufio.NewReader(reader)
-	if prefix, _ := buffered.Peek(3); string(prefix) == "\ufeff" {
-		_, _ = buffered.Discard(3)
-	}
-	csvReader := csv.NewReader(buffered)
-	csvReader.FieldsPerRecord = -1
-	csvReader.TrimLeadingSpace = true
+	csvReader := accountimport.NewCSVReader(reader)
 	rows, seen := make([]importRow, 0), map[string]int{}
 	var indexes map[string]int
 	firstRecord := true
 	for {
-		values, err := csvReader.Read()
+		record, err := csvReader.Read()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			var parseError *csv.ParseError
-			if errors.As(err, &parseError) {
-				return nil, fmt.Errorf("第 %d 行无法解析，请检查逗号和引号", parseError.Line)
-			}
-			return nil, errors.New("无法读取导入内容")
+			return nil, err
 		}
-		line, _ := csvReader.FieldPos(0)
-		if len(values) == 1 && strings.TrimSpace(values[0]) == "" {
-			continue
-		}
+		line, values, valueAt := record.Line, record.Values, record.Value
 		if firstRecord {
 			firstRecord = false
 			header := make(map[string]int, len(values))
@@ -64,12 +43,6 @@ func parseImport(reader io.Reader) ([]importRow, error) {
 				indexes = header
 				continue
 			}
-		}
-		valueAt := func(index int) string {
-			if index >= len(values) {
-				return ""
-			}
-			return strings.TrimSpace(values[index])
 		}
 		input := CreateInput{}
 		if indexes == nil {
@@ -117,8 +90,8 @@ func parseImport(reader io.Reader) ([]importRow, error) {
 			}
 		}
 		rows = append(rows, row)
-		if len(rows) > 10000 {
-			return nil, errors.New("每次最多允许导入 10000 行")
+		if len(rows) > accountimport.MaxRows {
+			return nil, fmt.Errorf("每次最多允许导入 %d 行", accountimport.MaxRows)
 		}
 	}
 	if len(rows) == 0 {
@@ -147,22 +120,11 @@ func (s *Service) markImportDuplicates(ctx context.Context, rows []importRow) er
 	return nil
 }
 
-func importPreview(rows []importRow) []map[string]any {
-	result := make([]map[string]any, 0, len(rows))
-	for _, row := range rows {
-		status := "new"
-		if len(row.Errors) > 0 {
-			status = "invalid"
-		} else if row.Duplicate {
-			status = "duplicate"
-		}
-		result = append(result, map[string]any{
-			"line": row.Line, "email": row.Input.Email, "status": row.Input.Status, "note": row.Input.Note,
-			"password_masked": security.MaskSecret(row.Input.Password), "session_id_masked": security.MaskSecret(row.Input.SessionID),
-			"result_status": status, "errors": row.Errors, "duplicate_reason": row.DuplicateReason,
-		})
+func importPreviewFields(input CreateInput) map[string]any {
+	return map[string]any{
+		"email": input.Email, "status": input.Status, "note": input.Note,
+		"password_masked": security.MaskSecret(input.Password), "session_id_masked": security.MaskSecret(input.SessionID),
 	}
-	return result
 }
 
 // Import also handles a Session inserted after preview or by another queued import.
@@ -181,28 +143,9 @@ func (s *Service) Import(ctx context.Context, input CreateInput) error {
 	return err
 }
 
-type ImportJobCreator interface {
-	Create(context.Context, string, string, string, string, string, string, []job.Target) (job.Job, bool, error)
-}
-
-type ImportReport struct {
-	Rows       []map[string]any `json:"rows"`
-	Total      int              `json:"total"`
-	Valid      int              `json:"valid"`
-	Invalid    int              `json:"invalid"`
-	Duplicates int              `json:"duplicates"`
-}
-
-type ImportPlan struct {
-	Report ImportReport
-	rows   []importRow
-}
-
-type ImportSubmission struct {
-	Job      *job.Job `json:"job"`
-	Accepted int      `json:"accepted"`
-	Skipped  int      `json:"skipped"`
-}
+type ImportJobCreator = accountimport.JobCreator
+type ImportPlan = accountimport.Plan[CreateInput]
+type ImportSubmission = accountimport.Submission
 
 type ImportUseCase struct {
 	service *Service
@@ -221,37 +164,9 @@ func (u *ImportUseCase) Preview(ctx context.Context, reader io.Reader) (ImportPl
 	if err := u.service.markImportDuplicates(ctx, rows); err != nil {
 		return ImportPlan{}, err
 	}
-	report := ImportReport{Rows: importPreview(rows), Total: len(rows)}
-	for _, row := range rows {
-		if len(row.Errors) > 0 {
-			report.Invalid++
-		} else if row.Duplicate {
-			report.Duplicates++
-		} else {
-			report.Valid++
-		}
-	}
-	return ImportPlan{Report: report, rows: rows}, nil
+	return accountimport.NewPlan(rows, importPreviewFields), nil
 }
 
 func (u *ImportUseCase) Submit(ctx context.Context, plan ImportPlan, actorID, route string) (ImportSubmission, error) {
-	result := ImportSubmission{Accepted: plan.Report.Valid, Skipped: plan.Report.Duplicates}
-	if plan.Report.Invalid > 0 {
-		return result, apperror.New(apperror.Validation, "导入内容存在错误，请先修正")
-	}
-	if plan.Report.Valid == 0 {
-		return result, nil
-	}
-	targets := make([]job.Target, 0, plan.Report.Valid)
-	for _, row := range plan.rows {
-		if !row.Duplicate && len(row.Errors) == 0 {
-			targets = append(targets, job.Target{Label: row.Input.Email, Payload: row.Input})
-		}
-	}
-	created, _, err := u.jobs.Create(ctx, "dreamina", "import", actorID, route, "", "", targets)
-	if err != nil {
-		return ImportSubmission{}, err
-	}
-	result.Job = &created
-	return result, nil
+	return plan.Submit(ctx, u.jobs, "dreamina", actorID, route, func(input CreateInput) string { return input.Email })
 }

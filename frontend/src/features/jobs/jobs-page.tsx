@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams, type NavigateOptions } from "react-router-dom";
 import Eye from "lucide-react/dist/esm/icons/eye.mjs";
 import Trash2 from "lucide-react/dist/esm/icons/trash-2.mjs";
 import {
@@ -23,9 +23,10 @@ import { formatDateTime } from "@/lib/format";
 import { parsePageSize } from "@/lib/pagination";
 import { operationLabel, resultStatusLabel, resultStatusTone, targetKindLabel } from "@/lib/status";
 import { useToast } from "@/providers/toast-provider";
-import { cancelJob, deleteJob, deleteJobs, fetchJob, fetchJobs } from "./api";
+import { deleteJob, deleteJobs } from "./api";
 import { JobDetailDialog } from "./components/job-detail-dialog";
-import { accountPath, canDeleteJob, isJobActive, jobProcessed, jobTriggerLabel, type JobView } from "./types";
+import { accountPath, canDeleteJob, jobProcessed, jobTriggerLabel, type JobView } from "./types";
+import { useJobList } from "./use-job-list";
 
 const targetKindOptions = [
   { value: "all", label: "全部类型" },
@@ -57,7 +58,8 @@ type JobFilterKey = "page" | "page_size" | "search" | "target_kind" | "action" |
 
 export function JobsPage() {
   const [params, setParams] = useSearchParams();
-  const page = Math.max(1, Number(params.get("page") || 1));
+  const rawPage = Number(params.get("page"));
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
   const pageSize = parsePageSize(params.get("page_size"));
   const { search, searchInput, setSearchInput } = useSearchParam();
   const targetKind = params.get("target_kind") || "all";
@@ -65,20 +67,19 @@ export function JobsPage() {
   const state = params.get("state") || "all";
   const hasActiveFilters = Boolean(searchInput.trim()) || targetKind !== "all" || action !== "all" || state !== "all";
 
-  const [jobs, setJobs] = useState<JobView[]>([]);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const query = useMemo(() => ({ page, pageSize, search, targetKind, action, state }),
+    [page, pageSize, search, targetKind, action, state]);
+  const { data, loading, selected, setSelected, reload } = useJobList(query);
+  const jobs = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const totalPages = data?.total_pages ?? 0;
   const [detail, setDetail] = useState<JobView | null>(null);
   const [deleting, setDeleting] = useState<JobView | null>(null);
-  const [selected, setSelected] = useState(new Set<string>());
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const { notify } = useToast();
-  const detailId = detail?.id;
-  const detailActive = detail ? isJobActive(detail) : false;
 
   const updateParam = useCallback(
-    (key: JobFilterKey, value: string) => {
+    (key: JobFilterKey, value: string, options?: NavigateOptions) => {
       if (key !== "page") setSelected(new Set());
       if (key === "search") {
         setSearchInput(value);
@@ -88,96 +89,31 @@ export function JobsPage() {
       if (!value || value === "all") next.delete(key);
       else next.set(key, value);
       if (key !== "page") next.delete("page");
-      setParams(next);
+      setParams(next, options);
     },
-    [params, setParams, setSearchInput],
+    [params, setParams, setSearchInput, setSelected],
   );
 
   const resetFilters = useCallback(() => {
+    setSearchInput("");
     const next = new URLSearchParams();
     const rawPageSize = params.get("page_size");
     if (rawPageSize) next.set("page_size", rawPageSize);
     setSelected(new Set());
     setParams(next);
-  }, [params, setParams]);
-
-  const load = useCallback(
-    async (quiet = false) => {
-      if (!quiet) setLoading(true);
-      try {
-        const data = await fetchJobs({
-          page,
-          pageSize,
-          search,
-          targetKind,
-          action,
-          state,
-        });
-        setJobs(data.items);
-        setTotal(data.total);
-        setTotalPages(data.total_pages);
-        const deletable = new Set(data.items.filter(canDeleteJob).map((job) => job.id));
-        setSelected((current) => {
-          if (current.size === 0) return current;
-          const next = new Set([...current].filter((id) => deletable.has(id)));
-          return next.size === current.size ? current : next;
-        });
-      } catch (error) {
-        if (!quiet) notify("任务加载失败", errorMessage(error), "danger");
-      } finally {
-        if (!quiet) setLoading(false);
-      }
-    },
-    [page, pageSize, search, targetKind, action, state, notify],
-  );
+  }, [params, setParams, setSearchInput, setSelected]);
 
   useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(true), 3000);
-    return () => clearInterval(timer);
-  }, [load]);
-
-  useEffect(() => {
-    if (!detailId || !detailActive) return;
-    let cancelled = false;
-    const timer = setInterval(async () => {
-      try {
-        const latest = await fetchJob(detailId);
-        if (!cancelled) setDetail((current) => (current?.id === detailId ? latest : current));
-      } catch {
-        // Ignore transient errors during background polling.
-      }
-    }, 3000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [detailId, detailActive]);
+    if (data && page > Math.max(data.total_pages, 1)) {
+      updateParam("page", String(Math.max(data.total_pages, 1)), { replace: true });
+    }
+  }, [data, page, updateParam]);
 
   const changePageSize = (value: number) => {
     updateParam("page_size", String(parsePageSize(value)));
   };
 
-  const open = useCallback(
-    async (job: JobView) => {
-      try {
-        setDetail(await fetchJob(job.id));
-      } catch (error) {
-        notify("任务加载失败", errorMessage(error), "danger");
-      }
-    },
-    [notify],
-  );
-
-  const cancel = async (job: JobView) => {
-    try {
-      setDetail(await cancelJob(job.id));
-      notify("任务已取消", undefined, "warning");
-      await load(true);
-    } catch (error) {
-      notify("取消失败", errorMessage(error), "danger");
-    }
-  };
+  const open = setDetail;
 
   const remove = async () => {
     if (!deleting) return;
@@ -192,8 +128,7 @@ export function JobsPage() {
         return next;
       });
       notify("任务已删除");
-      if (jobs.length === 1 && page > 1) updateParam("page", String(page - 1));
-      else await load(true);
+      reload();
     } catch (error) {
       notify("删除失败", errorMessage(error), "danger");
     }
@@ -207,9 +142,7 @@ export function JobsPage() {
       setBatchDeleteOpen(false);
       setSelected(new Set());
       notify(`已删除 ${data.deleted} 个任务`);
-      const remainingOnPage = jobs.filter((job) => !selected.has(job.id)).length;
-      if (remainingOnPage === 0 && page > 1) updateParam("page", String(page - 1));
-      else await load(true);
+      reload();
     } catch (error) {
       notify("批量删除失败", errorMessage(error), "danger");
     }
@@ -388,7 +321,7 @@ export function JobsPage() {
           </Button>
         </div>
       )}
-      <JobDetailDialog job={detail} onClose={() => setDetail(null)} onCancel={(job) => void cancel(job)} />
+      {detail && <JobDetailDialog key={detail.id} initialJob={detail} onClose={() => setDetail(null)} onChanged={reload} />}
       <ConfirmDialog
         open={Boolean(deleting)}
         onOpenChange={(value) => !value && setDeleting(null)}

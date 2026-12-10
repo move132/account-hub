@@ -292,6 +292,18 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	if resuming && attempt.resumeCredentialVersion != record.CredentialVersion {
 		return ToView(record), ErrCredentialConflict
 	}
+	if !resuming && refreshpolicy.IsScheduled(ctx) {
+		policy, err := s.settings.Snapshot(ctx)
+		if err != nil {
+			return ToView(record), err
+		}
+		if err := refreshpolicy.CheckEligibility(policy.Token.Enabled, record.Status, record.NextRefreshAt, s.now()); err != nil {
+			return ToView(record), err
+		}
+		if record.SessionToken == "" {
+			return ToView(record), refreshpolicy.SkipReason("账号已无 Session Token")
+		}
+	}
 	if record.SessionToken == "" {
 		return ToView(record), apperror.New(apperror.Validation, "该记录没有 session_token")
 	}
@@ -326,15 +338,12 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	if profile.Email != "" {
 		attempt.TargetLabel = profile.Email
 	}
-	credentialsWillPersist := result.AccessToken != "" &&
-		(operationErr == nil ||
-			upstream.Code(operationErr) != upstream.InvalidCredentials ||
-			(result.SessionToken != "" && result.SessionToken != record.SessionToken))
+	outcome := decideRefresh(record, result, profile, operationErr)
 	s.finishAttempt(&attempt, operationErr)
-	if operationErr != nil && (resuming || credentialsWillPersist) {
+	if operationErr != nil && (resuming || outcome.savesCredentials || refreshpolicy.ReplayScheduledFailure(ctx, operationErr)) {
 		attempt.OperationKey = operationKey(ctx)
-		if profileInterrupted && attempt.OperationKey != "" {
-			// CompleteRefresh saves the credentials and advances their version.
+		if profileInterrupted && outcome.savesCredentials && attempt.OperationKey != "" {
+			// Resume profile validation at the version committed with this attempt.
 			attempt.resumeCredentialVersion = record.CredentialVersion + 1
 		}
 	}
@@ -342,7 +351,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	defer cancel()
 	interval := s.refreshInterval(writeCtx)
 	next := refreshpolicy.NextDeadline(ctx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), interval, operationErr)
-	updated, err := s.repository.CompleteRefresh(writeCtx, record, result, profile, next, attempt)
+	updated, err := s.repository.completeRefresh(writeCtx, record, outcome, next, attempt)
 	if err != nil {
 		if IsUniqueError(err) {
 			return s.recordRefreshDuplicate(writeCtx, ctx, record, attempt, interval, err)
@@ -353,7 +362,7 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 	if operationErr != nil {
 		var rErr *refreshError
 		if errors.As(operationErr, &rErr) {
-			rErr.credentialsPersisted = resuming || credentialsWillPersist
+			rErr.credentialsPersisted = resuming || outcome.savesCredentials
 		}
 		s.notifyFailure(updated, attempt, operationErr)
 		return ToView(updated), operationErr

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AttemptHistoryCard, DetailInfoItem, formatAccountError, type AttemptRecord } from "@/components/shared";
 import { Badge, Button, Card, CardHeader, ConfirmDialog, LoadingPanel, PageHeader } from "@/components/ui";
-import { useAttemptHistory } from "@/hooks/use-attempt-history";
+import { useAccountDetail } from "@/hooks/use-account-detail";
 import { createRequestId, errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { accountStatusLabel, accountStatusTone, checkStateLabel, checkStateTone } from "@/lib/status";
@@ -19,82 +19,64 @@ import {
 import { claimErrorFeedback, claimFeedback, claimOperationFromError, readClaimOperation, type ClaimOperation } from "./claim-feedback";
 import { DreaminaAssetsDialog } from "./components/dreamina-assets-dialog";
 import { DreaminaFormDialog } from "./components/dreamina-form-dialog";
-import type { DreaminaEditView, DreaminaView } from "./types";
 
 const resolveAttemptBadge = (attempt: AttemptRecord) =>
   attempt.error_code === "CLAIM_OUTCOME_UNCONFIRMED" ? { tone: "warning" as const, label: "待确认" } : null;
 
 export function DreaminaDetailPage() {
   const { id = "" } = useParams();
+  return <DreaminaDetail key={id} id={id} />;
+}
+
+function DreaminaDetail({ id }: { id: string }) {
   const navigate = useNavigate();
-  const [item, setItem] = useState<DreaminaView | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { item, loading, history, editing, formOpen, setFormOpen, openEdit, reload, isActive } =
+    useAccountDetail(id, fetchDreaminaAccount, fetchDreaminaAccountForEdit, fetchDreaminaAttempts);
   const [claimOpen, setClaimOpen] = useState(false);
   const [assetsOpen, setAssetsOpen] = useState(false);
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<DreaminaEditView | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [claimKey, setClaimKey] = useState("");
   const [claiming, setClaiming] = useState(false);
+  const [checkingCredit, setCheckingCredit] = useState(false);
   const claimingRef = useRef(false);
   const { notify } = useToast();
-  const history = useAttemptHistory(id, fetchDreaminaAttempts);
-
-  const loadAccount = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      setItem(await fetchDreaminaAccount(id));
-    } catch (error) {
-      notify("加载失败", errorMessage(error), "danger");
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [id, notify]);
-
-  useEffect(() => { void loadAccount(); }, [loadAccount]);
-  useEffect(() => { setClaimKey(""); setClaimOpen(false); }, [id]);
 
   const run = async (action: "checks" | "refreshes") => {
     try {
       await runDreaminaAction(id, action);
-      notify("操作完成");
+      if (isActive()) notify("操作完成");
     } catch (error) {
-      notify("操作失败", errorMessage(error), "danger");
+      if (isActive()) notify("操作失败", errorMessage(error), "danger");
     } finally {
-      history.reloadFirstPage();
-      await loadAccount(true);
-    }
-  };
-
-  const openEdit = async () => {
-    try {
-      setEditing(await fetchDreaminaAccountForEdit(id));
-      setFormOpen(true);
-    } catch (error) {
-      notify("加载编辑信息失败", errorMessage(error), "danger");
+      await reload();
     }
   };
 
   const remove = async () => {
     try {
       await deleteDreaminaAccount(id);
+      if (!isActive()) return;
       notify("即梦账号已删除");
       setDeleteOpen(false);
       navigate("/dreamina");
     } catch (error) {
-      notify("删除失败", errorMessage(error), "danger");
+      if (isActive()) notify("删除失败", errorMessage(error), "danger");
     }
   };
 
   const queryCredit = async () => {
+    if (checkingCredit) return;
+    setCheckingCredit(true);
     try {
-      const data = await fetchDreaminaCredit(id);
-      notify("积分查询成功", `当前余额：${data.balance || "—"}`, "info");
+      const { balance } = await fetchDreaminaCredit(id);
+      if (isActive()) notify("积分查询成功", `当前余额：${balance || "—"}`, "info");
     } catch (error) {
-      notify("积分查询失败", errorMessage(error), "danger");
+      if (isActive()) notify("积分查询失败", errorMessage(error), "danger");
     } finally {
-      history.reloadFirstPage();
-      await loadAccount(true);
+      if (isActive()) {
+        setCheckingCredit(false);
+        void reload();
+      }
     }
   };
 
@@ -107,25 +89,25 @@ export function DreaminaDetailPage() {
     let operation: ClaimOperation | undefined;
     try {
       const data = await claimDreaminaCredit(id, key);
+      if (!isActive()) return;
       operation = readClaimOperation(data.operation);
       const feedback = claimFeedback(operation);
       notify(feedback.title, feedback.description, feedback.tone);
       if (feedback.status !== "unconfirmed") setClaimKey("");
     } catch (error) {
+      if (!isActive()) return;
       operation = claimOperationFromError(error);
       const feedback = claimErrorFeedback(error);
       notify(feedback.title, feedback.description, feedback.tone);
       if (feedback.status !== "unconfirmed") setClaimKey("");
     } finally {
-      setClaimOpen(false);
-      history.reloadFirstPage();
-      await loadAccount(true);
-      if (operation?.balance_refreshed && operation.balance?.trim()) {
-        const balance = operation.balance;
-        setItem((current) => (current?.id === id ? { ...current, credit_balance: balance } : current));
+      if (isActive()) {
+        setClaimOpen(false);
+        const balance = operation?.balance_refreshed ? operation.balance?.trim() : undefined;
+        await reload(balance ? (account) => ({ ...account, credit_balance: balance }) : undefined);
+        claimingRef.current = false;
+        if (isActive()) setClaiming(false);
       }
-      claimingRef.current = false;
-      setClaiming(false);
     }
   };
 
@@ -163,14 +145,14 @@ export function DreaminaDetailPage() {
             ) : null}
           </dl>
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={!item.has_session_id} onClick={() => void queryCredit()}>查询积分</Button>
+            <Button size="sm" disabled={!item.has_session_id || checkingCredit} onClick={() => void queryCredit()}>查询积分</Button>
             <Button size="sm" disabled={!item.has_session_id || claiming} onClick={() => { setClaimKey((current) => current || createRequestId()); setClaimOpen(true); }}>领取积分</Button>
             <Button size="sm" disabled={!item.has_session_id} onClick={() => setAssetsOpen(true)}>查看历史作品</Button>
           </div>
         </div>
       </Card>
       <DreaminaAssetsDialog open={assetsOpen} onOpenChange={setAssetsOpen} accountId={item.id} email={item.email} hasSessionId={item.has_session_id} />
-      <DreaminaFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={() => { history.reloadFirstPage(); void loadAccount(true); }} />
+      <DreaminaFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={reload} />
       <AttemptHistoryCard history={history} resolveBadge={resolveAttemptBadge} />
       <ConfirmDialog open={claimOpen} onOpenChange={(open) => { if (!claimingRef.current) setClaimOpen(open); }} title="领取即梦积分" description="该操作会调用即梦领取接口并产生真实副作用，确认继续吗？" confirmLabel={claiming ? "领取中…" : "确认领取"} pending={claiming} onConfirm={() => void claim()} />
       <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} title="删除即梦账号" description={`确定删除 ${item.email}？凭据将立即删除。`} confirmLabel="删除" danger onConfirm={() => void remove()} />

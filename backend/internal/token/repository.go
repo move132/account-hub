@@ -208,7 +208,31 @@ func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Record, int
 	return records, total, rows.Err()
 }
 
+const accessTokenLookup = "SELECT access_token FROM tokens WHERE access_token IN"
+
 func (r *Repository) ExistingAccessTokens(ctx context.Context, tokens []string) (map[string]struct{}, error) {
+	return existingTokens(ctx, r.db, accessTokenLookup, tokens)
+}
+
+func (r *Repository) existingImportTokens(ctx context.Context, access, sessions []string) (map[string]struct{}, map[string]struct{}, error) {
+	if len(access) == 0 {
+		return nil, nil, nil
+	}
+	// Both lookups use one snapshot so a concurrent import cannot change a skip into a conflict.
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback()
+	existingAccess, err := existingTokens(ctx, tx, accessTokenLookup, access)
+	if err != nil {
+		return nil, nil, err
+	}
+	existingSessions, err := existingTokens(ctx, tx, "SELECT session_token FROM tokens WHERE session_token <> '' AND session_token IN", sessions)
+	return existingAccess, existingSessions, err
+}
+
+func existingTokens(ctx context.Context, db sqlite.DBTX, queryPrefix string, tokens []string) (map[string]struct{}, error) {
 	existing := make(map[string]struct{})
 	for start := 0; start < len(tokens); start += 400 {
 		batch := tokens[start:min(start+400, len(tokens))]
@@ -217,7 +241,7 @@ func (r *Repository) ExistingAccessTokens(ctx context.Context, tokens []string) 
 			args[index] = token
 		}
 		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := r.db.QueryContext(ctx, "SELECT access_token FROM tokens WHERE access_token IN ("+placeholders+")", args...)
+		rows, err := db.QueryContext(ctx, queryPrefix+" ("+placeholders+")", args...)
 		if err != nil {
 			return nil, err
 		}

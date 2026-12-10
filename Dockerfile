@@ -12,7 +12,7 @@ WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-COPY --from=web-build /src/backend/internal/web/dist ./internal/web/dist
+COPY --from=web-build /src/frontend/dist/ ./internal/web/dist/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/account-hub ./cmd/account-hub
 
 FROM alpine:3.23

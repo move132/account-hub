@@ -1,64 +1,37 @@
 package token
 
 import (
-	"bufio"
 	"context"
-	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
 
-	"account-hub/internal/job"
+	"account-hub/internal/accountimport"
 	"account-hub/pkg/apperror"
 	"account-hub/pkg/security"
 )
 
-const maxImportRows = 10000
+const maxImportRows = accountimport.MaxRows
 
-type importRow struct {
-	Line            int         `json:"line"`
-	Input           CreateInput `json:"input"`
-	Errors          []string    `json:"errors"`
-	Duplicate       bool        `json:"duplicate"`
-	DuplicateReason string      `json:"duplicate_reason"`
-}
+type importRow = accountimport.Row[CreateInput]
 
 // parseImport follows sora2-video's Token import formats:
 //   - one Access Token per line
 //   - name,access_token,session_token,note(optional)
 func parseImport(reader io.Reader) ([]importRow, error) {
-	buffered := bufio.NewReader(reader)
-	if prefix, _ := buffered.Peek(3); string(prefix) == "\ufeff" {
-		_, _ = buffered.Discard(3)
-	}
-	csvReader := csv.NewReader(buffered)
-	csvReader.FieldsPerRecord = -1
-	csvReader.TrimLeadingSpace = true
+	csvReader := accountimport.NewCSVReader(reader)
 	rows := make([]importRow, 0)
 	seen := make(map[string]int)
 	for {
-		values, err := csvReader.Read()
+		record, err := csvReader.Read()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			var parseError *csv.ParseError
-			if errors.As(err, &parseError) {
-				return nil, fmt.Errorf("第 %d 行无法解析，请检查逗号和引号", parseError.Line)
-			}
-			return nil, errors.New("无法读取导入内容")
+			return nil, err
 		}
-		line, _ := csvReader.FieldPos(0)
-		if len(values) == 1 && strings.TrimSpace(values[0]) == "" {
-			continue
-		}
-		valueAt := func(index int) string {
-			if index >= len(values) {
-				return ""
-			}
-			return strings.TrimSpace(values[index])
-		}
+		line, values, valueAt := record.Line, record.Values, record.Value
 		input := CreateInput{Status: "enabled", Note: "批量导入"}
 		if len(values) == 1 {
 			input.Name = fmt.Sprintf("Token_%d", line)
@@ -104,43 +77,49 @@ func parseImport(reader io.Reader) ([]importRow, error) {
 	return rows, nil
 }
 
-func (s *Service) markImportDuplicates(ctx context.Context, rows []importRow) error {
+func (s *Service) markImportConflicts(ctx context.Context, rows []importRow) error {
 	tokens := make([]string, 0, len(rows))
+	sessions := make([]string, 0, len(rows))
 	for _, row := range rows {
 		if len(row.Errors) == 0 && !row.Duplicate {
 			tokens = append(tokens, row.Input.AccessToken)
+			if row.Input.SessionToken != "" {
+				sessions = append(sessions, row.Input.SessionToken)
+			}
 		}
 	}
-	existing, err := s.repository.ExistingAccessTokens(ctx, tokens)
+	existingAccess, existingSessions, err := s.repository.existingImportTokens(ctx, tokens, sessions)
 	if err != nil {
 		return err
 	}
+	seenSessions := make(map[string]int)
 	for index := range rows {
-		if _, found := existing[rows[index].Input.AccessToken]; found && !rows[index].Duplicate {
-			rows[index].Duplicate = true
-			rows[index].DuplicateReason = "Access Token 已存在"
+		row := &rows[index]
+		if _, found := existingAccess[row.Input.AccessToken]; found && !row.Duplicate {
+			row.Duplicate = true
+			row.DuplicateReason = "Access Token 已存在"
+		}
+		session := row.Input.SessionToken
+		if len(row.Errors) != 0 || row.Duplicate || session == "" {
+			continue
+		}
+		if _, found := existingSessions[session]; found {
+			row.Errors = append(row.Errors, "Session Token 已被其他 GPT账号使用")
+		} else if first, found := seenSessions[session]; found {
+			row.Errors = append(row.Errors, fmt.Sprintf("与第 %d 行 Session Token 冲突", first))
+		} else {
+			seenSessions[session] = row.Line
 		}
 	}
 	return nil
 }
 
-func importPreview(rows []importRow) []map[string]any {
-	result := make([]map[string]any, 0, len(rows))
-	for _, row := range rows {
-		status := "new"
-		if len(row.Errors) > 0 {
-			status = "invalid"
-		} else if row.Duplicate {
-			status = "duplicate"
-		}
-		result = append(result, map[string]any{
-			"line": row.Line, "name": row.Input.Name, "note": row.Input.Note,
-			"access_token_masked":  security.MaskSecret(row.Input.AccessToken),
-			"session_token_masked": security.MaskSecret(row.Input.SessionToken),
-			"result_status":        status, "errors": row.Errors, "duplicate_reason": row.DuplicateReason,
-		})
+func importPreviewFields(input CreateInput) map[string]any {
+	return map[string]any{
+		"name": input.Name, "note": input.Note,
+		"access_token_masked":  security.MaskSecret(input.AccessToken),
+		"session_token_masked": security.MaskSecret(input.SessionToken),
 	}
-	return result
 }
 
 // Import also handles an Access Token inserted after preview or by another
@@ -160,28 +139,9 @@ func (s *Service) Import(ctx context.Context, input CreateInput) error {
 	return err
 }
 
-type ImportJobCreator interface {
-	Create(context.Context, string, string, string, string, string, string, []job.Target) (job.Job, bool, error)
-}
-
-type ImportReport struct {
-	Rows       []map[string]any `json:"rows"`
-	Total      int              `json:"total"`
-	Valid      int              `json:"valid"`
-	Invalid    int              `json:"invalid"`
-	Duplicates int              `json:"duplicates"`
-}
-
-type ImportPlan struct {
-	Report ImportReport
-	rows   []importRow
-}
-
-type ImportSubmission struct {
-	Job      *job.Job `json:"job"`
-	Accepted int      `json:"accepted"`
-	Skipped  int      `json:"skipped"`
-}
+type ImportJobCreator = accountimport.JobCreator
+type ImportPlan = accountimport.Plan[CreateInput]
+type ImportSubmission = accountimport.Submission
 
 type ImportUseCase struct {
 	service *Service
@@ -197,40 +157,12 @@ func (u *ImportUseCase) Preview(ctx context.Context, reader io.Reader) (ImportPl
 	if err != nil {
 		return ImportPlan{}, apperror.Wrap(apperror.Validation, err.Error(), err)
 	}
-	if err := u.service.markImportDuplicates(ctx, rows); err != nil {
+	if err := u.service.markImportConflicts(ctx, rows); err != nil {
 		return ImportPlan{}, err
 	}
-	report := ImportReport{Rows: importPreview(rows), Total: len(rows)}
-	for _, row := range rows {
-		if len(row.Errors) > 0 {
-			report.Invalid++
-		} else if row.Duplicate {
-			report.Duplicates++
-		} else {
-			report.Valid++
-		}
-	}
-	return ImportPlan{Report: report, rows: rows}, nil
+	return accountimport.NewPlan(rows, importPreviewFields), nil
 }
 
 func (u *ImportUseCase) Submit(ctx context.Context, plan ImportPlan, actorID, route string) (ImportSubmission, error) {
-	result := ImportSubmission{Accepted: plan.Report.Valid, Skipped: plan.Report.Duplicates}
-	if plan.Report.Invalid > 0 {
-		return result, apperror.New(apperror.Validation, "导入内容存在错误，请先修正")
-	}
-	if plan.Report.Valid == 0 {
-		return result, nil
-	}
-	targets := make([]job.Target, 0, plan.Report.Valid)
-	for _, row := range plan.rows {
-		if !row.Duplicate && len(row.Errors) == 0 {
-			targets = append(targets, job.Target{Label: row.Input.Name, Payload: row.Input})
-		}
-	}
-	created, _, err := u.jobs.Create(ctx, "token", "import", actorID, route, "", "", targets)
-	if err != nil {
-		return ImportSubmission{}, err
-	}
-	result.Job = &created
-	return result, nil
+	return plan.Submit(ctx, u.jobs, "token", actorID, route, func(input CreateInput) string { return input.Name })
 }

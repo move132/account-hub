@@ -21,6 +21,11 @@ type Execution struct {
 }
 type executionContextKey struct{}
 
+// Skipped tells the runner to cancel an item whose executor found no work.
+type Skipped string
+
+func (s Skipped) Error() string { return string(s) }
+
 func ExecutionFromContext(ctx context.Context) (Execution, bool) {
 	value, ok := ctx.Value(executionContextKey{}).(Execution)
 	return value, ok
@@ -106,7 +111,8 @@ func (m *Manager) recover(ctx context.Context) error {
 	}
 	rows.Close()
 	now := time.Now().UTC().UnixMilli()
-	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET cancel_requested=1 WHERE state='cancelled'`); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET cancel_requested=1 WHERE state='cancelled'
+        AND EXISTS (SELECT 1 FROM job_items WHERE job_id=jobs.id AND state IN ('queued','running'))`); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE job_items SET state='cancelled',completed_at=?
@@ -191,9 +197,13 @@ func (m *Manager) processOne(ctx context.Context, lane string) (bool, time.Durat
 	if err := m.finishWithRetry(cleanupCtx, item, executeErr, interrupted); err != nil {
 		return true, 0, fmt.Errorf("persist result for item %s: %w", item.ID, err)
 	}
-	if executeErr != nil {
+	var skipped Skipped
+	switch {
+	case errors.As(executeErr, &skipped):
+		m.logger.Info("job item skipped", "job_id", item.JobID, "item_id", item.ID, "reason", skipped.Error())
+	case executeErr != nil:
 		m.logger.Warn("job item finished with error", "job_id", item.JobID, "item_id", item.ID, "error", executeErr, "interrupted", interrupted, "elapsed_ms", time.Since(started).Milliseconds())
-	} else {
+	default:
 		m.logger.Info("job item succeeded", "job_id", item.JobID, "item_id", item.ID, "elapsed_ms", time.Since(started).Milliseconds())
 	}
 	m.signal(kind)
@@ -326,96 +336,30 @@ func (m *Manager) finishItem(ctx context.Context, item Item, executeErr error, i
 	if attempt != item.Attempts {
 		return errors.New("job execution attempt no longer owns item")
 	}
-	state, code, message := "succeeded", "", ""
-	if executeErr != nil {
-		state, code, message = "failed", "EXECUTION_FAILED", executeErr.Error()
-		var coded interface{ ErrorCode() string }
-		if errors.As(executeErr, &coded) && coded.ErrorCode() != "" {
-			code = coded.ErrorCode()
-		}
-		if code == "INTERNAL_ERROR" {
-			message = "任务执行失败，请稍后重试"
-		}
-	}
+	state, code, message := itemResult(executeErr, interrupted, cancelRequested)
 	now := time.Now().UTC().UnixMilli()
 	var completed any = now
-	if interrupted {
-		state, code, message = "queued", "", ""
+	if state == "queued" {
 		completed = nil
-		if cancelRequested {
-			state = "cancelled"
-			completed = now
-		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE job_items SET state=?,error_code=NULLIF(?,''),error_message=NULLIF(?,''),completed_at=?,available_at=?,
         started_at=CASE WHEN ?='queued' THEN NULL ELSE started_at END WHERE id=? AND state='running' AND attempts=?`, state, code, message, completed, now, state, item.ID, item.Attempts); err != nil {
 		return err
 	}
 	if item.cooldown > 0 {
+		nextAvailableAt := now
+		if state != "cancelled" || code != "SKIPPED" {
+			nextAvailableAt += item.cooldown.Milliseconds()
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE job_action_limits SET in_flight=0,available_at=? WHERE target_kind=? AND action=?`,
-			time.Now().Add(item.cooldown).UnixMilli(), item.targetKind, item.action); err != nil {
+			nextAvailableAt, item.targetKind, item.action); err != nil {
 			return err
 		}
 	}
-	pending, succeeded, failed, cancelled := 0, 0, 0, 0
-	switch state {
-	case "queued":
-		pending = 1
-	case "succeeded":
-		succeeded = 1
-	case "failed":
-		failed = 1
-	case "cancelled":
-		cancelled = 1
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET running=running-1,pending=pending+?,succeeded=succeeded+?,failed=failed+?,cancelled=cancelled+? WHERE id=?`, pending, succeeded, failed, cancelled, item.JobID); err != nil {
-		return err
-	}
-	if err := settleJob(ctx, tx, item.JobID, now); err != nil {
+	if err := settleItem(ctx, tx, item.JobID, state, now); err != nil {
 		return err
 	}
 	return tx.Commit()
-}
-
-// Full aggregation is limited to recovery/cancellation, not every item finish.
-func reconcileJob(ctx context.Context, tx *sql.Tx, id string, now int64) error {
-	var pending, running, succeeded, failed, cancelled, total int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(state='queued'),0),COALESCE(SUM(state='running'),0),
-        COALESCE(SUM(state='succeeded'),0),COALESCE(SUM(state='failed'),0),COALESCE(SUM(state='cancelled'),0)
-        FROM job_items WHERE job_id=?`, id).Scan(&total, &pending, &running, &succeeded, &failed, &cancelled); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET total=?,pending=?,running=?,succeeded=?,failed=?,cancelled=? WHERE id=?`, total, pending, running, succeeded, failed, cancelled, id); err != nil {
-		return err
-	}
-	return settleJob(ctx, tx, id, now)
-}
-func settleJob(ctx context.Context, tx *sql.Tx, id string, now int64) error {
-	var pending, running, succeeded, failed, cancelled, total int
-	var cancelRequested bool
-	if err := tx.QueryRowContext(ctx, `SELECT total,pending,running,succeeded,failed,cancelled,cancel_requested FROM jobs WHERE id=?`, id).
-		Scan(&total, &pending, &running, &succeeded, &failed, &cancelled, &cancelRequested); err != nil {
-		return err
-	}
-	state := "queued"
-	var completed any
-	if running > 0 {
-		state = "running"
-	} else if pending == 0 {
-		completed = now
-		switch {
-		case cancelRequested || cancelled == total:
-			state = "cancelled"
-		case failed == total:
-			state = "failed"
-		case failed > 0 || cancelled > 0:
-			state = "partially_succeeded"
-		default:
-			state = "succeeded"
-		}
-	}
-	_, err := tx.ExecContext(ctx, `UPDATE jobs SET state=?,completed_at=? WHERE id=?`, state, completed, id)
-	return err
 }
 
 // Cancel stops queued work. Already-running external operations are allowed to

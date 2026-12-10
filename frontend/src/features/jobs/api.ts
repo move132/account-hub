@@ -1,7 +1,7 @@
 import { api, jsonBody } from "@/lib/api";
 import type { JobView } from "./types";
 
-interface JobPageData {
+export interface JobPageData {
   items: JobView[];
   page: number;
   page_size: number;
@@ -18,7 +18,7 @@ export interface JobListParams {
   state?: string;
 }
 
-export function fetchJobs(params: JobListParams) {
+export function fetchJobs(params: JobListParams, signal?: AbortSignal) {
   const query = new URLSearchParams({
     page: String(params.page),
     page_size: String(params.pageSize),
@@ -28,7 +28,19 @@ export function fetchJobs(params: JobListParams) {
   if (params.targetKind && params.targetKind !== "all") query.set("target_kind", params.targetKind);
   if (params.action && params.action !== "all") query.set("action", params.action);
   if (params.state && params.state !== "all") query.set("state", params.state);
-  return api<JobPageData>(`/api/v1/jobs?${query}`);
+  return api<JobPageData>(`/api/v1/jobs?${query}`, { signal });
+}
+
+export interface JobDetailPage {
+  job: JobView;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export function fetchJobPage(id: string, page: number, pageSize: number, signal: AbortSignal) {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  return api<JobDetailPage>(`/api/v1/jobs/${encodeURIComponent(id)}?${query}`, { signal });
 }
 
 export async function fetchJob(id: string, options: { summary?: boolean; signal?: AbortSignal } = {}) {

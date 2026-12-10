@@ -80,8 +80,12 @@ type CompletedRecord struct {
 }
 
 func (m *Manager) Submit(ctx context.Context, command Submission) (Job, bool, error) {
-	return m.Create(ctx, command.TargetKind, command.Action, command.ActorID, command.Route,
-		command.IdempotencyKey, command.RequestHash, command.Targets)
+	receipt, replay, err := m.Enqueue(ctx, command)
+	if err != nil {
+		return Job{}, false, err
+	}
+	detail, err := m.Get(ctx, receipt.ID)
+	return detail, replay, err
 }
 
 type Target struct {
@@ -132,6 +136,14 @@ func RequestHash(value any) string {
 }
 
 func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route, idempotencyKey, requestHash string, targets []Target) (Job, bool, error) {
+	return m.Submit(ctx, Submission{TargetKind: targetKind, Action: action, ActorID: actorID,
+		Route: route, IdempotencyKey: idempotencyKey, RequestHash: requestHash, Targets: targets})
+}
+
+// Enqueue returns a receipt once the job and its items are committed.
+func (m *Manager) Enqueue(ctx context.Context, command Submission) (Job, bool, error) {
+	targetKind, action, actorID := command.TargetKind, command.Action, command.ActorID
+	route, idempotencyKey, requestHash, targets := command.Route, command.IdempotencyKey, command.RequestHash, command.Targets
 	if len(targets) == 0 {
 		return Job{}, false, apperror.New(apperror.Validation, "至少选择一个目标")
 	}
@@ -172,7 +184,7 @@ func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route
 			if err := tx.Rollback(); err != nil {
 				return Job{}, false, err
 			}
-			result, err := m.Get(ctx, existing.ResourceID)
+			result, err := m.GetSummary(ctx, existing.ResourceID)
 			return result, true, err
 		}
 	}
@@ -260,8 +272,10 @@ func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route
 	}
 	// Imports enter through HTTP idempotency. Persist their operation reference
 	// with the job, before the response middleware can be interrupted.
+	receipt := Job{ID: jobID, TargetKind: targetKind, Action: action, State: "queued", Total: created,
+		Pending: created, CreatedBy: actorID, Trigger: triggerForActor(actorID), CreatedAt: now}
 	recoveryBody, err := json.Marshal(map[string]any{"code": 202, "success": true, "data": map[string]any{
-		"job":      Job{ID: jobID, TargetKind: targetKind, Action: action, State: "queued", Total: created, Pending: created, CreatedBy: actorID, Trigger: triggerForActor(actorID), CreatedAt: now},
+		"job":      receipt,
 		"accepted": created, "idempotent_replay": true}, "msg": "任务已创建", "ts": now})
 	if err != nil {
 		return Job{}, false, err
@@ -274,8 +288,7 @@ func (m *Manager) Create(ctx context.Context, targetKind, action, actorID, route
 		return Job{}, false, err
 	}
 	m.signal(targetKind)
-	job, err := m.Get(ctx, jobID)
-	return job, false, err
+	return receipt, false, nil
 }
 
 const jobColumns = `id, target_kind, action, state, total, pending, running,
@@ -310,22 +323,8 @@ func (m *Manager) GetSummary(ctx context.Context, id string) (Job, error) {
 }
 
 func (m *Manager) Get(ctx context.Context, id string) (Job, error) {
-	result, err := m.GetSummary(ctx, id)
-	if err != nil {
-		return Job{}, err
-	}
-	result.Items, err = m.items(ctx, id, result.TargetKind)
-	if err != nil {
-		return Job{}, err
-	}
-	if result.Total == 1 && len(result.Items) == 1 {
-		result.TargetID = result.Items[0].TargetID
-		result.TargetLabel = result.Items[0].TargetLabel
-		if hasAPIKeyPayload(result.Items[0].PayloadJSON) {
-			result.Trigger = "api"
-		}
-	}
-	return result, nil
+	detail, err := m.readDetail(ctx, id, 1, 0)
+	return detail.Job, err
 }
 
 type ListFilter struct {
@@ -444,12 +443,12 @@ func itemTargetSource(targetKind string) (idExpr, labelExpr, joinClause string) 
 	return "COALESCE(i.target_id, '')", "i.target_label", ""
 }
 
-func (m *Manager) items(ctx context.Context, jobID, targetKind string) ([]Item, error) {
+func readItems(ctx context.Context, tx *sql.Tx, jobID, targetKind string, limit, offset int) ([]Item, error) {
 	idExpr, labelExpr, joinClause := itemTargetSource(targetKind)
 	query := `SELECT i.id, i.job_id, ` + idExpr + `, ` + labelExpr + `, i.payload_json,
         i.state, i.attempts, COALESCE(i.error_code, ''), COALESCE(i.error_message, ''), i.started_at, i.completed_at
-        FROM job_items i ` + joinClause + ` WHERE i.job_id = ? ORDER BY i.rowid`
-	rows, err := m.db.QueryContext(ctx, query, jobID)
+        FROM job_items i ` + joinClause + ` WHERE i.job_id = ? ORDER BY i.rowid LIMIT ? OFFSET ?`
+	rows, err := tx.QueryContext(ctx, query, jobID, limit, offset)
 	if err != nil {
 		return nil, err
 	}

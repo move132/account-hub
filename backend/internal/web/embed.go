@@ -1,38 +1,45 @@
 package web
 
 import (
+	"bytes"
 	"embed"
 	"io/fs"
 	"net/http"
 	"path"
 	"strings"
+	"time"
 )
 
-//go:embed dist/*
-var files embed.FS
+//go:embed dist/index.html all:dist
+var embeddedFrontend embed.FS
 
 func Handler() http.Handler {
-	dist, _ := fs.Sub(files, "dist")
-	fileServer := http.FileServer(http.FS(dist))
+	frontend, err := fs.Sub(embeddedFrontend, "dist")
+	if err != nil {
+		return http.NotFoundHandler()
+	}
+	index, err := fs.ReadFile(frontend, "index.html")
+	if err != nil {
+		return http.NotFoundHandler()
+	}
+	fileServer := http.FileServerFS(frontend)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-		if name == "." || name == "" {
-			name = "index.html"
-		}
-		if _, err := fs.Stat(dist, name); err == nil {
-			if strings.Contains(name, ".") && name != "index.html" {
+		if info, err := fs.Stat(frontend, name); err == nil && !info.IsDir() {
+			if name == "index.html" {
+				w.Header().Set("Cache-Control", "no-cache")
+			} else if strings.Contains(name, ".") {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			}
 			fileServer.ServeHTTP(w, r)
 			return
 		}
-		content, err := fs.ReadFile(dist, "index.html")
-		if err != nil {
+		if name == "assets" || strings.HasPrefix(name, "assets/") || path.Ext(name) != "" {
 			http.NotFound(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(content)
+		http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(index))
 	})
 }

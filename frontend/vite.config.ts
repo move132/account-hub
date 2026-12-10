@@ -11,10 +11,6 @@ export default defineConfig({
       "@": srcDir,
     },
   },
-  build: {
-    outDir: "../backend/internal/web/dist",
-    emptyOutDir: true,
-  },
   server: {
     port: 8501,
     proxy: {

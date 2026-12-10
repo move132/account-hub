@@ -9,7 +9,7 @@ import (
 )
 
 type Submitter interface {
-	Submit(context.Context, job.Submission) (job.Job, bool, error)
+	Enqueue(context.Context, job.Submission) (job.Job, bool, error)
 	ActiveAutoItems(context.Context, string, string) (int, error)
 }
 type DueSource interface {
@@ -87,7 +87,7 @@ func (s *Scheduler) scan(ctx context.Context) {
 			s.logger.Error("load due account labels", "target_kind", schedule.TargetKind, "error", err)
 			continue
 		}
-		_, _, err = s.manager.Submit(ctx, job.Submission{TargetKind: schedule.TargetKind, Action: "refresh", Route: "scheduler/" + schedule.TargetKind, Targets: targets(ids, labels)})
+		_, _, err = s.manager.Enqueue(ctx, job.Submission{TargetKind: schedule.TargetKind, Action: "refresh", Route: "scheduler/" + schedule.TargetKind, Targets: targets(ids, labels)})
 		if err != nil {
 			s.logger.Debug("schedule account refresh", "target_kind", schedule.TargetKind, "error", err)
 		}

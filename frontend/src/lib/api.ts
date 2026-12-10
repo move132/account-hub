@@ -7,12 +7,14 @@ interface Envelope<T = Record<string, unknown>> {
 }
 
 export class ApiError extends Error {
+  readonly status: number
   errorCode?: string
   requestId?: string
   details?: unknown
 
-  constructor(response: Envelope<unknown>) {
+  constructor(response: Envelope<unknown>, status = response.code) {
     super(response.msg)
+    this.status = status
     const data = response.data && typeof response.data === "object" ? response.data as Record<string, unknown> : {}
     this.errorCode = typeof data.error_code === "string" ? data.error_code : undefined
     this.requestId = typeof data.request_id === "string" ? data.request_id : undefined
@@ -78,7 +80,7 @@ export async function api<T = Record<string, unknown>>(path: string, init: Reque
   if (!envelope || typeof envelope.success !== "boolean") {
     throw new Error(`服务器响应异常（HTTP ${response.status}），请稍后重试`)
   }
-  if (!response.ok || !envelope.success) throw new ApiError(envelope)
+  if (!response.ok || !envelope.success) throw new ApiError(envelope, response.status)
   return envelope.data
 }
 
@@ -98,7 +100,7 @@ export async function downloadApiFile(path: string, init: RequestInit = {}, fall
   if (!response.ok) {
     try {
       const envelope = (await response.json()) as Envelope
-      throw new ApiError(envelope)
+      throw new ApiError(envelope, response.status)
     } catch (error) {
       if (error instanceof ApiError) throw error
       throw new Error(`下载失败（HTTP ${response.status}）`)

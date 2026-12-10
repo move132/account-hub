@@ -234,12 +234,24 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 		}
 		return ToView(record), recordedOperationError(prev)
 	}
+	if refreshpolicy.IsScheduled(ctx) {
+		policy, err := s.settings.Snapshot(ctx)
+		if err != nil {
+			return ToView(record), err
+		}
+		if err := refreshpolicy.CheckEligibility(policy.Dreamina.Enabled, record.Status, record.NextRefreshAt, s.now()); err != nil {
+			return ToView(record), err
+		}
+	}
 	attempt, err := s.newAttempt(ctx, record, "refresh")
 	if err != nil {
 		return viewForError(record, err), err
 	}
 	login, operationErr := s.client.Login(ctx, record.Email, record.Password)
 	s.finishAttempt(&attempt, operationErr)
+	if refreshpolicy.ReplayScheduledFailure(ctx, operationErr) {
+		attempt.OperationKey = operationKey(ctx)
+	}
 	writeCtx, cancel := completionContext(ctx)
 	defer cancel()
 	interval := s.refreshInterval(writeCtx)

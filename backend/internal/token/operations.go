@@ -6,8 +6,8 @@ import (
 	"errors"
 	"time"
 
+	"account-hub/pkg/refreshpolicy"
 	"account-hub/pkg/sqlite"
-	"account-hub/pkg/upstream"
 )
 
 // completeOperation commits the account outcome and its history together. Network
@@ -79,39 +79,34 @@ func (r *Repository) RecordRefreshFailure(ctx context.Context, record Record, ne
 		next, attempt.ErrorCode, attempt.ErrorMessage, now)
 }
 
-func (r *Repository) CompleteRefresh(ctx context.Context, record Record, result RefreshResult, profile Profile, next int64, attempt Attempt) (Record, error) {
+func (r *Repository) completeRefresh(ctx context.Context, record Record, outcome refreshOutcome, next int64, attempt Attempt) (Record, error) {
 	now := *attempt.CompletedAt
-	if attempt.Status == "failed" {
-		if result.AccessToken != "" {
-			if attempt.ErrorCode == upstream.InvalidCredentials {
-				sessionToken := record.SessionToken
-				if result.SessionToken != "" {
-					sessionToken = result.SessionToken
-				}
-				storedTokenRejected := result.AccessToken == record.AccessToken
-				return r.completeOperation(ctx, record, attempt, `session_token = ?, next_refresh_at = ?,
+	result := outcome.credentials
+	switch outcome.state {
+	case refreshFailed:
+		return r.RecordRefreshFailure(ctx, record, next, attempt)
+	case refreshRejectedAccess:
+		return r.completeOperation(ctx, record, attempt, `session_token = CASE WHEN ? THEN ? ELSE session_token END, next_refresh_at = ?,
  check_state = CASE WHEN ? THEN 'invalid' ELSE check_state END,
  last_checked_at = CASE WHEN ? THEN ? ELSE last_checked_at END,
  last_error_code = NULLIF(?, ''), last_error_message = NULLIF(?, ''),
- refresh_failures = refresh_failures + 1, credential_version = credential_version + CASE WHEN session_token <> ? THEN 1 ELSE 0 END,
- updated_at = ?`, sessionToken, next, storedTokenRejected, storedTokenRejected, now,
-					attempt.ErrorCode, attempt.ErrorMessage, sessionToken, now)
-			}
-			return r.completeOperation(ctx, record, attempt, `access_token = ?,
+ refresh_failures = refresh_failures + 1, credential_version = credential_version + ?,
+ updated_at = ?`, outcome.savesCredentials, result.SessionToken, next, outcome.rejectsStoredAccess, outcome.rejectsStoredAccess, now,
+			attempt.ErrorCode, attempt.ErrorMessage, outcome.savesCredentials, now)
+	case refreshUnverifiedAccess:
+		return r.completeOperation(ctx, record, attempt, `access_token = ?,
  session_token = CASE WHEN ? <> '' THEN ? ELSE session_token END,
  access_expires_at = NULLIF(?, ''), check_state = 'error', last_checked_at = ?, next_refresh_at = ?,
  last_error_code = NULLIF(?, ''), last_error_message = NULLIF(?, ''),
  refresh_failures = refresh_failures + 1, credential_version = credential_version + 1, updated_at = ?`,
-				result.AccessToken, result.SessionToken, result.SessionToken, result.Expires, now, next, attempt.ErrorCode, attempt.ErrorMessage, now)
-		}
-		return r.RecordRefreshFailure(ctx, record, next, attempt)
+			result.AccessToken, result.SessionToken, result.SessionToken, result.Expires, now, next, attempt.ErrorCode, attempt.ErrorMessage, now)
 	}
 	return r.completeOperation(ctx, record, attempt, `access_token = ?, session_token = ?,
  access_expires_at = NULLIF(?, ''), email = CASE WHEN ? <> '' THEN ? ELSE email END,
  check_state = 'valid', last_refreshed_at = ?, last_checked_at = ?, next_refresh_at = ?,
  last_error_code = NULL, last_error_message = NULL, refresh_failures = 0, credential_version = credential_version + 1,
  updated_at = ?`,
-		result.AccessToken, result.SessionToken, result.Expires, profile.Email, profile.Email, now, now, next, now)
+		result.AccessToken, result.SessionToken, result.Expires, outcome.email, outcome.email, now, now, next, now)
 }
 
 // Reschedule participates in the settings transaction without transferring table
@@ -141,14 +136,12 @@ func operationKey(ctx context.Context) string {
 	return key
 }
 
-type autoRefreshContext struct{}
-
 func WithAutoRefresh(ctx context.Context) context.Context {
-	return context.WithValue(ctx, autoRefreshContext{}, true)
+	return refreshpolicy.WithScheduled(ctx)
 }
 
 func refreshTrigger(ctx context.Context) string {
-	if auto, _ := ctx.Value(autoRefreshContext{}).(bool); auto {
+	if refreshpolicy.IsScheduled(ctx) {
 		return "自动"
 	}
 	return "手动"

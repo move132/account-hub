@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useState, type FormEvent } from "react";
 import { Button, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
+import { createLatestRequest } from "@/lib/latest-request";
 import { useToast } from "@/providers/toast-provider";
 import { createToken, updateToken } from "../api";
 import type { TokenEditView, TokenFormValues } from "../types";
@@ -32,7 +33,10 @@ export function TokenFormDialog({
 }) {
   const [form, setForm] = useState<TokenFormValues>({ ...emptyForm });
   const [saving, setSaving] = useState(false);
+  const [saveRequest] = useState(createLatestRequest);
   const { notify } = useToast();
+
+  useLayoutEffect(() => saveRequest.abort, [saveRequest]);
 
   useEffect(() => {
     if (!open) return;
@@ -53,20 +57,16 @@ export function TokenFormDialog({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setSaving(true);
-    try {
-      if (editing) {
-        await updateToken(editing.id, form);
-      } else {
-        await createToken(form);
-      }
-      onOpenChange(false);
-      notify(editing ? "GPT账号已更新" : "GPT账号已创建");
-      await onSaved();
-    } catch (error) {
-      notify("保存失败", errorMessage(error), "danger");
-    } finally {
-      setSaving(false);
-    }
+    await saveRequest.run(
+      () => editing ? updateToken(editing.id, form) : createToken(form),
+      async () => {
+        onOpenChange(false);
+        notify(editing ? "GPT账号已更新" : "GPT账号已创建");
+        await onSaved();
+      },
+      (error) => notify("保存失败", errorMessage(error), "danger"),
+      () => setSaving(false),
+    );
   };
 
   return (
