@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, isSessionExpiredError } from "@/lib/api";
 import { useToast } from "@/providers/toast-provider";
 import { useUrlListParams } from "./use-url-list-params";
 
@@ -33,7 +33,9 @@ export function useAccountList<T extends { id: string }>(
   ) => {
     if (requestedQuery !== query || requestedVersion !== version) return;
     if ("error" in response) {
-      notify(errorTitle, errorMessage(response.error), "danger");
+      if (!isSessionExpiredError(response.error)) {
+        notify(errorTitle, errorMessage(response.error), "danger");
+      }
       setResult((current) => ({ query, version, data: current?.query === query ? current.data : undefined }));
       return;
     }

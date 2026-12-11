@@ -22,7 +22,36 @@ export class ApiError extends Error {
   }
 }
 
+const SESSION_EXPIRED_ERROR_CODES = new Set(["AUTH_REQUIRED", "SESSION_INVALID"])
+
+type SessionExpiredListener = (error: ApiError) => void
+const sessionExpiredListeners = new Set<SessionExpiredListener>()
+
+export function isSessionExpiredError(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    error.status === 401 &&
+    typeof error.errorCode === "string" &&
+    SESSION_EXPIRED_ERROR_CODES.has(error.errorCode)
+  )
+}
+
+export function subscribeSessionExpired(listener: SessionExpiredListener) {
+  sessionExpiredListeners.add(listener)
+  return () => {
+    sessionExpiredListeners.delete(listener)
+  }
+}
+
+function notifySessionExpired(error: ApiError) {
+  if (!isSessionExpiredError(error)) return
+  for (const listener of sessionExpiredListeners) {
+    listener(error)
+  }
+}
+
 function csrfToken() {
+  if (typeof document === "undefined") return ""
   return document.cookie
     .split("; ")
     .find((entry) => entry.startsWith("account_csrf="))
@@ -80,7 +109,11 @@ export async function api<T = Record<string, unknown>>(path: string, init: Reque
   if (!envelope || typeof envelope.success !== "boolean") {
     throw new Error(`服务器响应异常（HTTP ${response.status}），请稍后重试`)
   }
-  if (!response.ok || !envelope.success) throw new ApiError(envelope, response.status)
+  if (!response.ok || !envelope.success) {
+    const error = new ApiError(envelope, response.status)
+    notifySessionExpired(error)
+    throw error
+  }
   return envelope.data
 }
 
@@ -100,7 +133,9 @@ export async function downloadApiFile(path: string, init: RequestInit = {}, fall
   if (!response.ok) {
     try {
       const envelope = (await response.json()) as Envelope
-      throw new ApiError(envelope, response.status)
+      const error = new ApiError(envelope, response.status)
+      notifySessionExpired(error)
+      throw error
     } catch (error) {
       if (error instanceof ApiError) throw error
       throw new Error(`下载失败（HTTP ${response.status}）`)

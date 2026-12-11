@@ -28,6 +28,7 @@ interface Notice {
 
 interface ToastValue {
   notify: (title: string, description?: string, tone?: ToastTone) => void;
+  clear: () => void;
 }
 
 const removeDelay = 220;
@@ -104,7 +105,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     autoDismissTimers.current.start(notice.id, TOAST_DURATION_MS[tone], () => dismiss(notice.id));
   }, [dismiss]);
 
-  const value = useMemo(() => ({ notify }), [notify]);
+  const clear = useCallback(() => {
+    autoDismissTimers.current.clear();
+    removeTimers.current.forEach(clearTimeout);
+    removeTimers.current.clear();
+    setNotices([]);
+  }, []);
+
+  const value = useMemo(() => ({ notify, clear }), [notify, clear]);
 
   return (
     <Toast.Provider label="通知" duration={Infinity} swipeDirection="right" swipeThreshold={48}>

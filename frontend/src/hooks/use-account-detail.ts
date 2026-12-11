@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, isSessionExpiredError } from "@/lib/api";
 import { createLatestRequest } from "@/lib/latest-request";
 import { useToast } from "@/providers/toast-provider";
 import { useAttemptHistory, type FetchAttemptPage } from "./use-attempt-history";
@@ -46,7 +46,9 @@ export function useAccountDetail<T extends object, TEdit>(
       },
       (data) => setItem(update ? update(data) : data),
       (error) => {
-        notify("加载失败", errorMessage(error), "danger");
+        if (!isSessionExpiredError(error)) {
+          notify("加载失败", errorMessage(error), "danger");
+        }
         if (update) setItem((current) => current && update(current));
       },
       () => setLoading(false),
@@ -56,7 +58,11 @@ export function useAccountDetail<T extends object, TEdit>(
     await requests.current?.edit.run(
       (signal) => fetchForEdit(id, signal),
       (data) => { setEditing(data); setFormOpen(true); },
-      (error) => notify("加载编辑信息失败", errorMessage(error), "danger"),
+      (error) => {
+        if (!isSessionExpiredError(error)) {
+          notify("加载编辑信息失败", errorMessage(error), "danger");
+        }
+      },
     );
   }, [fetchForEdit, id, notify]);
 

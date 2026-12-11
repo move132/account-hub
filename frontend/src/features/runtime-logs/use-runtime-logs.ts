@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api, isSessionExpiredError } from "@/lib/api";
 import { useAuth } from "@/providers/auth-provider";
 import { mergeLogBatch, parseLogBatch, type RuntimeLogView } from "./log-state";
 
@@ -32,7 +32,7 @@ export function useRuntimeLogs() {
       try {
         await api("/api/v1/auth/session", { signal: controller.signal });
       } catch (error) {
-        if (!disposed && error instanceof ApiError && ["AUTH_REQUIRED", "SESSION_INVALID"].includes(error.errorCode ?? "")) {
+        if (!disposed && isSessionExpiredError(error)) {
           expireSession();
         }
       } finally {

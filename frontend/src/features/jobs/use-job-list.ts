@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useEffectEvent, useState, type SetStateAction } from "react";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, isSessionExpiredError } from "@/lib/api";
 import { useToast } from "@/providers/toast-provider";
 import { fetchJobs, type JobListParams, type JobPageData } from "./api";
 import { pollJobQuery } from "./job-polling";
@@ -30,7 +30,9 @@ export function useJobList(query: JobListParams) {
 
   const fail = useEffectEvent((requested: JobListParams, revision: number, error: unknown) => {
     if (requested !== query || revision !== version) return;
-    notify("任务加载失败", errorMessage(error), "danger");
+    if (!isSessionExpiredError(error)) {
+      notify("任务加载失败", errorMessage(error), "danger");
+    }
     setResult((current) => current?.query === query ? current : { query, selected: emptySelection });
   });
 

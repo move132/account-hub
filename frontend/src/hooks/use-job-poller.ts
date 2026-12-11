@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchJob } from "@/features/jobs/api";
 import { isJobActive } from "@/features/jobs/types";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, isSessionExpiredError } from "@/lib/api";
 import { useToast } from "@/providers/toast-provider";
 
 interface JobTracker {
@@ -58,7 +58,9 @@ export function JobPoller({
       } catch (error) {
         if (controller.signal.aborted) return;
         onClear(job.id);
-        notify("暂时无法获取任务结果", `可在任务记录中查看。${errorMessage(error)}`, "danger");
+        if (!isSessionExpiredError(error)) {
+          notify("暂时无法获取任务结果", `可在任务记录中查看。${errorMessage(error)}`, "danger");
+        }
       }
     };
 
