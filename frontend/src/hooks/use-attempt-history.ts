@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 import type { AttemptHistoryState, AttemptPageData, AttemptRecord } from "@/components/shared";
-import { ApiError, errorMessage } from "@/lib/api";
+import { ApiError, errorMessage, isSessionExpiredError } from "@/lib/api";
 import { createLatestRequest } from "@/lib/latest-request";
 import { parsePageSize } from "@/lib/pagination";
 import { useToast } from "@/providers/toast-provider";
@@ -36,7 +36,7 @@ export function useAttemptHistory(id: string, fetchPage: FetchAttemptPage): UseA
       (signal) => fetchPage(id, { page, pageSize }, signal),
       (data) => setState({ targetId: id, items: data.items, total: data.total, totalPages: data.total_pages, page: data.page }),
       (error) => {
-        if (!(error instanceof ApiError && error.errorCode?.endsWith("_NOT_FOUND"))) {
+        if (!isSessionExpiredError(error) && !(error instanceof ApiError && error.errorCode?.endsWith("_NOT_FOUND"))) {
           notify("执行记录加载失败", errorMessage(error), "danger");
         }
       },
