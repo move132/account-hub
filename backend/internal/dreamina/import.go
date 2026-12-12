@@ -2,6 +2,7 @@ package dreamina
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -127,20 +128,19 @@ func importPreviewFields(input CreateInput) map[string]any {
 	}
 }
 
-// Import also handles a Session inserted after preview or by another queued import.
 func (s *Service) Import(ctx context.Context, input CreateInput) error {
-	_, err := s.Create(ctx, input)
-	if err == nil || !IsUniqueError(err) || strings.TrimSpace(input.SessionID) == "" {
-		return err
-	}
-	existing, lookupErr := s.repository.ExistingSessionIDs(ctx, []string{strings.TrimSpace(input.SessionID)})
-	if lookupErr != nil {
-		return lookupErr
-	}
-	if len(existing) > 0 {
-		return nil
-	}
-	return err
+	return accountimport.Commit(ctx, s.repository.db, "dreamina", operationKey(ctx), func(tx *sql.Tx) (string, error) {
+		normalized, err := normalizeCreate(input)
+		if err != nil {
+			return "", err
+		}
+		record, err := s.repository.createRecord(ctx, tx, normalized)
+		if !IsUniqueError(err) || normalized.SessionID == "" {
+			return record.ID, err
+		}
+		return accountimport.ExistingID(tx.QueryRowContext(ctx,
+			"SELECT id FROM dreamina_accounts WHERE session_id=? AND session_id<>''", normalized.SessionID), err)
+	})
 }
 
 type ImportJobCreator = accountimport.JobCreator

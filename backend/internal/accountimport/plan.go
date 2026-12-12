@@ -53,13 +53,14 @@ func NewPlan[Input any](rows []Row[Input], previewFields func(Input) map[string]
 }
 
 type JobCreator interface {
-	Create(context.Context, string, string, string, string, string, string, []job.Target) (job.Job, bool, error)
+	Enqueue(context.Context, job.Submission) (job.Job, bool, error)
 }
 
 type Submission struct {
 	Job      *job.Job `json:"job"`
 	Accepted int      `json:"accepted"`
 	Skipped  int      `json:"skipped"`
+	Replay   bool     `json:"idempotent_replay,omitempty"`
 }
 
 func (p Plan[Input]) Submit(ctx context.Context, jobs JobCreator, kind, actorID, route string, label func(Input) string) (Submission, error) {
@@ -76,7 +77,10 @@ func (p Plan[Input]) Submit(ctx context.Context, jobs JobCreator, kind, actorID,
 			targets = append(targets, job.Target{Label: label(row.Input), Payload: row.Input})
 		}
 	}
-	created, _, err := jobs.Create(ctx, kind, "import", actorID, route, "", "", targets)
+	created, _, err := jobs.Enqueue(ctx, job.Submission{
+		TargetKind: kind, Action: "import", ActorID: actorID, Route: route, Targets: targets,
+		OnEnqueued: result.saveReceipt,
+	})
 	if err != nil {
 		return Submission{}, err
 	}

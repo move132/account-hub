@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   Badge,
@@ -20,7 +20,7 @@ import { formatDateTime, parseIsoDate } from "@/lib/format";
 import { parsePageSize } from "@/lib/pagination";
 import { auditActionLabel, auditTargetKindOptions, getAuditActionOptions, targetKindLabel } from "@/lib/status";
 import { useToast } from "@/providers/toast-provider";
-import { fetchAuditLogs, type AuditEntry } from "./api";
+import { createAuditQuery, type AuditEntry, type AuditPageData } from "./api";
 
 type AuditFilterKey = "page" | "page_size" | "search" | "target_kind" | "action" | "start_date" | "end_date";
 
@@ -86,9 +86,9 @@ export function AuditPage() {
   const hasActiveFilters =
     Boolean(searchInput.trim()) || targetKind !== "all" || action !== "all" || Boolean(startDate) || Boolean(endDate);
 
-  const [items, setItems] = useState<AuditEntry[]>([]);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
+  const [query] = useState(createAuditQuery);
+  const [result, setResult] = useState<AuditPageData | null>(null);
+  const { items = [], total = 0, total_pages: totalPages = 0 } = result ?? {};
   const [loading, setLoading] = useState(true);
   const { notify } = useToast();
 
@@ -122,10 +122,10 @@ export function AuditPage() {
     setParams(next);
   }, [params, setParams, setSearchInput]);
 
-  const load = useCallback(async () => {
+  useLayoutEffect(() => {
     setLoading(true);
-    try {
-      const data = await fetchAuditLogs({
+    void query.load(
+      {
         page,
         pageSize,
         search,
@@ -133,20 +133,13 @@ export function AuditPage() {
         action,
         from: toDateBoundaryMs(startDate, false),
         to: toDateBoundaryMs(endDate, true),
-      });
-      setItems(data.items);
-      setTotal(data.total);
-      setTotalPages(data.total_pages);
-    } catch (error) {
-      notify("审计日志加载失败", errorMessage(error), "danger");
-    } finally {
-      setLoading(false);
-    }
-  }, [page, pageSize, search, targetKind, action, startDate, endDate, notify]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+      },
+      setResult,
+      (error) => notify("审计日志加载失败", errorMessage(error), "danger"),
+      () => setLoading(false),
+    );
+    return query.abort;
+  }, [page, pageSize, search, targetKind, action, startDate, endDate, notify, query]);
 
   const changePageSize = (value: number) => {
     updateParam("page_size", String(parsePageSize(value)));

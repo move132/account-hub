@@ -67,7 +67,9 @@ func (h *Handler) Create(targetKind string) http.HandlerFunc {
 		}
 
 		if err != nil {
-			if errors.Is(err, ErrIdempotencyConflict) {
+			if errors.Is(err, idempotency.ErrDeleted) {
+				httpserver.Error(w, r, http.StatusGone, "JOB_DELETED", idempotency.ErrDeleted.Error(), nil)
+			} else if errors.Is(err, ErrIdempotencyConflict) {
 				httpserver.Error(w, r, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "Idempotency-Key 已用于不同请求", nil)
 			} else if errors.Is(err, idempotency.ErrInvalidKey) {
 				httpserver.Error(w, r, http.StatusBadRequest, "IDEMPOTENCY_KEY_INVALID", "Idempotency-Key 长度不能超过 200", nil)

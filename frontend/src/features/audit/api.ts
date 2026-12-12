@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { createLatestRequest } from "@/lib/latest-request";
 
 export interface AuditEntry {
   id: string;
@@ -12,7 +13,7 @@ export interface AuditEntry {
   created_at: number;
 }
 
-interface AuditPageData {
+export interface AuditPageData {
   items: AuditEntry[];
   page: number;
   page_size: number;
@@ -30,7 +31,7 @@ export interface AuditListParams {
   to?: number;
 }
 
-export function fetchAuditLogs(params: AuditListParams) {
+export function fetchAuditLogs(params: AuditListParams, signal?: AbortSignal) {
   const query = new URLSearchParams({
     page: String(params.page),
     page_size: String(params.pageSize),
@@ -41,5 +42,25 @@ export function fetchAuditLogs(params: AuditListParams) {
   if (params.action && params.action !== "all") query.set("action", params.action);
   if (params.from !== undefined && Number.isFinite(params.from)) query.set("from", String(params.from));
   if (params.to !== undefined && Number.isFinite(params.to)) query.set("to", String(params.to));
-  return api<AuditPageData>(`/api/v1/audit-logs?${query}`);
+  return api<AuditPageData>(`/api/v1/audit-logs?${query}`, { signal });
+}
+
+export function createAuditQuery() {
+  const request = createLatestRequest();
+  return {
+    abort: request.abort,
+    load(
+      params: AuditListParams,
+      apply: (page: AuditPageData | null) => void,
+      report: (error: unknown) => void,
+      settled: () => void,
+    ) {
+      return request.run(
+        (signal) => fetchAuditLogs(params, signal),
+        apply,
+        (error) => { apply(null); report(error); },
+        settled,
+      );
+    },
+  };
 }

@@ -20,7 +20,7 @@ export function TokenDetailPage() {
 
 function TokenDetail({ id }: { id: string }) {
   const navigate = useNavigate();
-  const { item, loading, history, editing, formOpen, setFormOpen, openEdit, reload, isActive } =
+  const { item, loading, history, editor, openEdit, reload, isActive } =
     useAccountDetail(id, fetchToken, fetchTokenForEdit, fetchTokenAttempts);
   const [contentOpen, setContentOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -90,7 +90,7 @@ function TokenDetail({ id }: { id: string }) {
         </dl>
       </Card>
       <AttemptHistoryCard history={history} />
-      <TokenFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={reload} />
+      {editor ? <TokenFormDialog editor={editor} /> : null}
       <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} title="删除 GPT账号" description={`确定删除 ${displayLabel}？凭据将立即删除。`} confirmLabel="删除" danger onConfirm={() => void remove()} />
     </>
   );

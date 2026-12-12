@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { errorMessage } from "@/lib/api";
 import { createLatestRequest } from "@/lib/latest-request";
 import { useToast } from "@/providers/toast-provider";
+import { useAccountEditor } from "./use-account-editor";
 import { useAttemptHistory, type FetchAttemptPage } from "./use-attempt-history";
 
 type FetchAccount<T> = (id: string, signal: AbortSignal) => Promise<T>;
@@ -11,7 +12,6 @@ function createAccountRequests() {
   return {
     controller,
     detail: createLatestRequest(controller.signal),
-    edit: createLatestRequest(controller.signal),
   };
 }
 
@@ -23,8 +23,6 @@ export function useAccountDetail<T extends object, TEdit>(
 ) {
   const [item, setItem] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<TEdit | null>(null);
   const requests = useRef<ReturnType<typeof createAccountRequests> | null>(null);
   const { notify } = useToast();
   const history = useAttemptHistory(id, fetchAttempts);
@@ -52,17 +50,11 @@ export function useAccountDetail<T extends object, TEdit>(
       () => setLoading(false),
     ), [fetchAccount, id, notify, reloadFirstPage]);
 
-  const openEdit = useCallback(async () => {
-    await requests.current?.edit.run(
-      (signal) => fetchForEdit(id, signal),
-      (data) => { setEditing(data); setFormOpen(true); },
-      (error) => notify("加载编辑信息失败", errorMessage(error), "danger"),
-    );
-  }, [fetchForEdit, id, notify]);
-
   const reload = useCallback((update?: (account: T) => T) => loadAccount(true, update), [loadAccount]);
+
+  const { editor, openEdit } = useAccountEditor(fetchForEdit, reload);
 
   useEffect(() => { void loadAccount(false); }, [loadAccount]);
 
-  return { item, loading, history, formOpen, setFormOpen, editing, openEdit, reload, isActive };
+  return { item, loading, history, editor, openEdit: () => openEdit({ id }), reload, isActive };
 }

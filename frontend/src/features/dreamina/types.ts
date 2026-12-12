@@ -21,6 +21,7 @@ export interface DreaminaView {
 }
 
 export interface DreaminaEditView extends DreaminaView {
+  credential_version: number;
   password: string;
   session_id: string;
 }

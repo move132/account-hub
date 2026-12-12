@@ -37,10 +37,7 @@ export function useJobList(query: JobListParams) {
   useEffect(() => pollJobQuery(
     (signal) => fetchJobs(query, signal),
     (data) => { apply(query, version, data); return true; },
-    (error, first) => {
-      if (first) fail(query, version, error);
-      return true;
-    },
+    (error) => fail(query, version, error),
   ), [query, version]);
 
   const setSelected = useCallback((change: SetStateAction<Set<string>>) => {

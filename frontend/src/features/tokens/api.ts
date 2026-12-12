@@ -57,16 +57,21 @@ export function createToken(form: TokenFormValues) {
   });
 }
 
-export function updateToken(id: string, form: TokenFormValues) {
-  const payload: Record<string, unknown> = {
-    name: form.name,
-    email: form.email,
-    status: form.status,
-    note: form.note,
-  };
-  if (form.access_token) payload.access_token = form.access_token;
-  if (form.session_token) payload.session_token = form.session_token;
-  return api(`/api/v1/tokens/${encodeURIComponent(id)}`, { method: "POST", ...jsonBody(payload) });
+export async function updateToken(original: TokenEditView, form: TokenFormValues) {
+  const payload: Partial<TokenFormValues> & { expected_credential_version?: number } = {};
+  const access = form.access_token.trimStart().replace(/^Bearer /, "").trim();
+  const session = form.session_token.trim();
+  if (form.access_token !== original.access_token && access && access !== original.access_token) {
+    payload.access_token = access;
+  }
+  if (form.session_token !== original.session_token && session && session !== original.session_token) payload.session_token = session;
+  if (payload.access_token || payload.session_token) payload.expected_credential_version = original.credential_version;
+  if (form.name.trim() !== original.name.trim()) payload.name = form.name;
+  if (form.email.trim().toLowerCase() !== original.email.trim().toLowerCase()) payload.email = form.email;
+  if (form.status !== original.status) payload.status = form.status;
+  if (form.note.trim() !== original.note.trim()) payload.note = form.note;
+  if (!Object.keys(payload).length) return;
+  return api(`/api/v1/tokens/${encodeURIComponent(original.id)}`, { method: "POST", ...jsonBody(payload) });
 }
 
 export function deleteToken(id: string) {

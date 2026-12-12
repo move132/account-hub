@@ -2,24 +2,40 @@ import { ApiError } from "@/lib/api";
 import { fetchJob, fetchJobPage, type JobDetailPage } from "./api";
 import { isJobActive, type JobView } from "./types";
 
+function canRetry(error: unknown) {
+  if (!(error instanceof ApiError)) return true;
+  const { status } = error;
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
 export function pollJobQuery<T>(
   read: (signal: AbortSignal) => Promise<T>,
   receive: (data: T) => boolean,
-  report: (error: unknown, first: boolean) => boolean,
+  report: (error: unknown, retrying: boolean) => void,
+  interval = 3000,
 ) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout>;
-  let first = true;
+  let failing = false;
+
+  function schedule() {
+    if (!controller.signal.aborted) timer = setTimeout(poll, interval);
+  }
 
   async function poll() {
+    let result: T;
     try {
-      const result = await read(controller.signal);
-      if (controller.signal.aborted || !receive(result)) return;
+      result = await read(controller.signal);
     } catch (error) {
-      if (controller.signal.aborted || !report(error, first)) return;
+      if (controller.signal.aborted) return;
+      const retrying = canRetry(error);
+      if (!failing || !retrying) report(error, retrying);
+      failing = true;
+      if (retrying) schedule();
+      return;
     }
-    first = false;
-    if (!controller.signal.aborted) timer = setTimeout(poll, 3000);
+    failing = false;
+    if (!controller.signal.aborted && receive(result)) schedule();
   }
 
   void poll();
@@ -27,6 +43,23 @@ export function pollJobQuery<T>(
     controller.abort();
     clearTimeout(timer);
   };
+}
+
+export function pollTrackedJob(
+  id: string,
+  complete: (job: JobView) => void,
+  report: (error: unknown, retrying: boolean) => void,
+) {
+  return pollJobQuery(
+    (signal) => fetchJob(id, { summary: true, signal }),
+    (job) => {
+      if (isJobActive(job)) return true;
+      complete(job);
+      return false;
+    },
+    report,
+    1000,
+  );
 }
 
 function sameProgress(a: JobView, b: JobView) {
@@ -54,9 +87,8 @@ export function pollJobDetail(
   return pollJobQuery(readPage, (data) => {
     receive(data);
     return isJobActive(data.job);
-  }, (error, first) => {
-    const notFound = error instanceof ApiError && error.status === 404;
-    if (first || notFound) report(error, notFound);
-    return !notFound;
+  }, (error) => {
+    const notFound = error instanceof ApiError && (error.status === 404 || error.status === 410);
+    report(error, notFound);
   });
 }

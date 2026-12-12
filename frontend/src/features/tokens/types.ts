@@ -21,6 +21,7 @@ export interface TokenView {
 }
 
 export interface TokenEditView extends TokenView {
+  credential_version: number;
   access_token: string;
   session_token: string;
 }

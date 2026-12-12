@@ -43,8 +43,9 @@ type View struct {
 
 type EditView struct {
 	View
-	Password  string `json:"password"`
-	SessionID string `json:"session_id"`
+	CredentialVersion int    `json:"credential_version"`
+	Password          string `json:"password"`
+	SessionID         string `json:"session_id"`
 }
 
 type CreateInput struct {
@@ -57,12 +58,13 @@ type CreateInput struct {
 }
 
 type UpdateInput struct {
-	Email            *string `json:"email"`
-	Password         *string `json:"password"`
-	SessionID        *string `json:"session_id"`
-	SessionExpiresAt *string `json:"session_expires_at"`
-	Status           *string `json:"status"`
-	Note             *string `json:"note"`
+	ExpectedCredentialVersion *int    `json:"expected_credential_version,omitempty"`
+	Email                     *string `json:"email"`
+	Password                  *string `json:"password"`
+	SessionID                 *string `json:"session_id"`
+	SessionExpiresAt          *string `json:"session_expires_at"`
+	Status                    *string `json:"status"`
+	Note                      *string `json:"note"`
 }
 
 type ListFilter struct {

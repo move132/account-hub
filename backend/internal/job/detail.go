@@ -45,9 +45,6 @@ func (m *Manager) readDetail(ctx context.Context, id string, page, pageSize int)
 	if job.Total == 1 && len(job.Items) == 1 {
 		item := job.Items[0]
 		job.TargetID, job.TargetLabel = item.TargetID, item.TargetLabel
-		if hasAPIKeyPayload(item.PayloadJSON) {
-			job.Trigger = "api"
-		}
 	}
 	return DetailPage{Job: job, Page: page, PageSize: pageSize, TotalPages: pages}, tx.Commit()
 }

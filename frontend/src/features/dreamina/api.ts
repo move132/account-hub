@@ -41,11 +41,20 @@ export function createDreaminaAccount(form: DreaminaFormValues) {
   return api("/api/v1/dreamina/accounts", { method: "POST", headers: idempotent(), ...jsonBody(form) });
 }
 
-export function updateDreaminaAccount(id: string, form: DreaminaFormValues) {
-  const payload: Record<string, unknown> = { email: form.email, status: form.status, note: form.note };
-  if (form.password) payload.password = form.password;
-  if (form.session_id) payload.session_id = form.session_id;
-  return api(accountPath(id), { method: "POST", ...jsonBody(payload) });
+export async function updateDreaminaAccount(original: DreaminaEditView, form: DreaminaFormValues) {
+  const payload: Partial<DreaminaFormValues> & { expected_credential_version?: number } = {};
+  const password = form.password.trim();
+  const session = form.session_id.trim();
+  if (form.password !== original.password && password && password !== original.password) payload.password = password;
+  if (form.session_id !== original.session_id && session && session !== original.session_id) payload.session_id = session;
+  if (form.email.trim().toLowerCase() !== original.email.trim().toLowerCase()) payload.email = form.email;
+  if (payload.email !== undefined || payload.password || payload.session_id) {
+    payload.expected_credential_version = original.credential_version;
+  }
+  if (form.status !== original.status) payload.status = form.status;
+  if (form.note.trim() !== original.note.trim()) payload.note = form.note;
+  if (!Object.keys(payload).length) return;
+  return api(accountPath(original.id), { method: "POST", ...jsonBody(payload) });
 }
 
 export function deleteDreaminaAccount(id: string) {

@@ -30,7 +30,7 @@ export function DreaminaDetailPage() {
 
 function DreaminaDetail({ id }: { id: string }) {
   const navigate = useNavigate();
-  const { item, loading, history, editing, formOpen, setFormOpen, openEdit, reload, isActive } =
+  const { item, loading, history, editor, openEdit, reload, isActive } =
     useAccountDetail(id, fetchDreaminaAccount, fetchDreaminaAccountForEdit, fetchDreaminaAttempts);
   const [claimOpen, setClaimOpen] = useState(false);
   const [assetsOpen, setAssetsOpen] = useState(false);
@@ -152,7 +152,7 @@ function DreaminaDetail({ id }: { id: string }) {
         </div>
       </Card>
       <DreaminaAssetsDialog open={assetsOpen} onOpenChange={setAssetsOpen} accountId={item.id} email={item.email} hasSessionId={item.has_session_id} />
-      <DreaminaFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={reload} />
+      {editor ? <DreaminaFormDialog editor={editor} /> : null}
       <AttemptHistoryCard history={history} resolveBadge={resolveAttemptBadge} />
       <ConfirmDialog open={claimOpen} onOpenChange={(open) => { if (!claimingRef.current) setClaimOpen(open); }} title="领取即梦积分" description="该操作会调用即梦领取接口并产生真实副作用，确认继续吗？" confirmLabel={claiming ? "领取中…" : "确认领取"} pending={claiming} onConfirm={() => void claim()} />
       <ConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} title="删除即梦账号" description={`确定删除 ${item.email}？凭据将立即删除。`} confirmLabel="删除" danger onConfirm={() => void remove()} />

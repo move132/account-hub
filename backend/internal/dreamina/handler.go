@@ -8,17 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"account-hub/internal/accounthttp"
+	"account-hub/internal/accountimport"
 	"account-hub/internal/audit"
 	"account-hub/internal/auth"
 	"account-hub/internal/idempotency"
 	"account-hub/internal/job"
-	"account-hub/pkg/apperror"
 	"account-hub/pkg/httpserver"
 	"account-hub/pkg/security"
 	"account-hub/pkg/upstream"
@@ -36,7 +36,7 @@ func NewHandler(service *Service, auditRepository *audit.Repository, jobs *job.M
 }
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	filter := ListFilter{Page: intQuery(r, "page", 1), PageSize: intQuery(r, "page_size", 20), Search: strings.TrimSpace(r.URL.Query().Get("search")), Status: r.URL.Query().Get("status"), CheckState: r.URL.Query().Get("check_state"), Sort: r.URL.Query().Get("sort"), Order: r.URL.Query().Get("order")}
+	filter := ListFilter{Page: accounthttp.IntQuery(r, "page", 1), PageSize: accounthttp.IntQuery(r, "page_size", 20), Search: strings.TrimSpace(r.URL.Query().Get("search")), Status: r.URL.Query().Get("status"), CheckState: r.URL.Query().Get("check_state"), Sort: r.URL.Query().Get("sort"), Order: r.URL.Query().Get("order")}
 	items, total, err := h.service.List(r.Context(), filter)
 	if err != nil {
 		httpserver.Error(w, r, http.StatusInternalServerError, "DREAMINA_LIST_FAILED", "查询即梦账号失败", nil)
@@ -218,7 +218,7 @@ func (h *Handler) ClaimCredit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Assets(w http.ResponseWriter, r *http.Request) {
-	data, err := h.service.Assets(r.Context(), r.PathValue("id"), intQuery(r, "offset", 0), intQuery(r, "count", 50))
+	data, err := h.service.Assets(r.Context(), r.PathValue("id"), accounthttp.IntQuery(r, "offset", 0), accounthttp.IntQuery(r, "count", 50))
 	if err != nil {
 		handleUpstreamError(w, r, err, "查询历史作品失败")
 		return
@@ -227,87 +227,14 @@ func (h *Handler) Assets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) Attempts(w http.ResponseWriter, r *http.Request) {
-	page := max(intQuery(r, "page", 1), 1)
-	defaultSize := 10
-	if r.URL.Query().Get("page_size") == "" && r.URL.Query().Get("limit") != "" {
-		defaultSize = intQuery(r, "limit", 50)
-		if defaultSize < 1 || defaultSize > 100 {
-			defaultSize = 50
-		}
-	}
-	pageSize := intQuery(r, "page_size", defaultSize)
-	if pageSize < 1 || pageSize > 500 {
-		pageSize = 10
-	}
-	items, total, page, err := h.service.Attempts(r.Context(), r.PathValue("id"), page, pageSize)
-	if err != nil {
-		handleError(w, r, err, "查询执行记录失败")
-		return
-	}
-	totalPages := 0
-	if total > 0 {
-		totalPages = (total + pageSize - 1) / pageSize
-	}
-	httpserver.Write(w, http.StatusOK, map[string]any{"items": items, "page": page, "page_size": pageSize, "total": total, "total_pages": totalPages}, "查询成功")
+	accounthttp.Attempts(w, r, h.service.Attempts, handleError)
 }
 
 func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
-	const maxImportBytes = 8 << 20
-	r.Body = http.MaxBytesReader(w, r.Body, maxImportBytes)
-	if err := r.ParseMultipartForm(maxImportBytes); err != nil {
-		httpserver.Error(w, r, http.StatusBadRequest, "IMPORT_INVALID", "无法解析导入内容", nil)
-		return
-	}
-	if r.MultipartForm != nil {
-		defer r.MultipartForm.RemoveAll()
-	}
-	reader, closeReader, err := importReader(r)
-	if err != nil {
-		httpserver.Error(w, r, http.StatusBadRequest, "IMPORT_INVALID", err.Error(), nil)
-		return
-	}
-	defer closeReader()
-	plan, err := h.imports.Preview(r.Context(), reader)
-	if err != nil {
-		if apperror.KindOf(err) == apperror.Validation {
-			httpserver.Error(w, r, http.StatusBadRequest, "IMPORT_INVALID", err.Error(), nil)
-		} else {
-			httpserver.ReportError(w, r, err, "IMPORT_CHECK_FAILED", "检查重复内容失败，请重试")
-		}
-		return
-	}
-	if r.URL.Query().Get("dry_run") == "true" {
-		httpserver.Write(w, http.StatusOK, plan.Report, "预览完成")
-		return
-	}
-	if plan.Report.Invalid > 0 {
-		httpserver.Error(w, r, http.StatusBadRequest, "IMPORT_HAS_ERRORS", "导入内容存在错误，请先修正", map[string]any{"rows": plan.Report.Rows, "invalid": plan.Report.Invalid})
-		return
-	}
-	session, _ := auth.SessionFromContext(r.Context())
-	result, err := h.imports.Submit(r.Context(), plan, session.AdminID, r.URL.Path)
-	if err != nil {
-		httpserver.ReportError(w, r, err, "IMPORT_JOB_FAILED", "创建导入任务失败")
-		return
-	}
-	if result.Job == nil {
-		httpserver.Write(w, http.StatusOK, result, "所有 Session均已存在，已跳过")
-		return
-	}
-	h.log(r, "dreamina_import", result.Job.ID, fmt.Sprintf("创建 %d 条导入任务，跳过 %d 条重复记录", result.Accepted, result.Skipped))
-	httpserver.Write(w, http.StatusAccepted, result, "导入任务已创建")
-}
-
-// importReader belongs to the HTTP adapter; the import use case only sees io.Reader.
-func importReader(r *http.Request) (io.Reader, func(), error) {
-	file, _, err := r.FormFile("file")
-	if err == nil {
-		return file, func() { _ = file.Close() }, nil
-	}
-	if !errors.Is(err, http.ErrMissingFile) {
-		return nil, func() {}, errors.New("无法读取上传文件")
-	}
-	return strings.NewReader(r.FormValue("content")), func() {}, nil
+	accountimport.Serve(w, r, h.imports, accountimport.HTTPOptions{
+		AllSkipped: "所有 Session均已存在，已跳过", AuditAction: "dreamina_import",
+		Log: h.log, Detail: h.jobs.Get,
+	})
 }
 
 func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
@@ -392,14 +319,6 @@ func handleUpstreamError(w http.ResponseWriter, r *http.Request, err error, mess
 		status = http.StatusBadRequest
 	}
 	httpserver.Error(w, r, status, code, message+": "+err.Error(), nil)
-}
-
-func intQuery(r *http.Request, name string, fallback int) int {
-	value, err := strconv.Atoi(r.URL.Query().Get(name))
-	if err != nil {
-		return fallback
-	}
-	return value
 }
 
 func (h *Handler) log(r *http.Request, action, targetID, summary string) {

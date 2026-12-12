@@ -78,7 +78,15 @@ export async function api<T = Record<string, unknown>>(path: string, init: Reque
     envelope = null
   }
   if (!envelope || typeof envelope.success !== "boolean") {
-    throw new Error(`服务器响应异常（HTTP ${response.status}），请稍后重试`)
+    // Proxies can return HTML, plain text or an empty body. Pollers still
+    // need the status, and the response body should not reach the UI.
+    throw new ApiError({
+      code: response.status,
+      success: false,
+      data: null,
+      msg: `服务器响应异常（HTTP ${response.status}）`,
+      ts: Date.now(),
+    })
   }
   if (!response.ok || !envelope.success) throw new ApiError(envelope, response.status)
   return envelope.data

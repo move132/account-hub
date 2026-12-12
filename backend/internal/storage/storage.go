@@ -23,6 +23,10 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := scrubImportHistory(ctx, db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("remove historical import payloads: %w", err)
+	}
 	// Remove encrypted copies from the earlier, unreleased API Key schema.
 	// Existing hashes and audit identities continue to work without a key file.
 	var legacySecrets bool

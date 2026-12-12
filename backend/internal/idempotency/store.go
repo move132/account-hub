@@ -15,6 +15,7 @@ import (
 )
 
 var (
+	ErrDeleted    = errors.New("任务历史已删除，请勿重复提交")
 	ErrConflict   = errors.New("idempotency key reused with different request")
 	ErrUncertain  = errors.New("previous operation outcome requires reconciliation")
 	ErrInvalidKey = errors.New("idempotency key exceeds 200 characters")
@@ -65,6 +66,9 @@ func lookup(ctx context.Context, db sqlite.DBTX, request Request) (Record, bool,
 	}
 	if hash != request.Hash {
 		return Record{}, true, ErrConflict
+	}
+	if record.State == "deleted" {
+		return Record{}, true, ErrDeleted
 	}
 	if err := json.Unmarshal([]byte(headers), &record.Headers); err != nil {
 		return Record{}, true, err

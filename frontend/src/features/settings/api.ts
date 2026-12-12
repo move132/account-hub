@@ -3,8 +3,8 @@ import type { ApiKeySecret, ApiKeyView, CleanupResult, Setting, SettingValue, We
 
 const SETTINGS_PATH = "/api/v1/settings";
 
-export function fetchSettings() {
-  return api<{ settings: Setting[]; api_keys: ApiKeyView[] }>(SETTINGS_PATH);
+export function fetchSettings(signal?: AbortSignal) {
+  return api<{ settings: Setting[]; api_keys: ApiKeyView[] }>(SETTINGS_PATH, { signal });
 }
 
 export function updateSettings(settings: Record<string, SettingValue>) {

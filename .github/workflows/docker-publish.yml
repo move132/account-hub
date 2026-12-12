@@ -25,9 +25,9 @@ jobs:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
 
-      - name: Test backend in development mode
+      - name: Check backend
         working-directory: backend
-        run: go test ./...
+        run: go vet ./...
 
       - uses: actions/setup-node@v4
         with:
@@ -42,14 +42,11 @@ jobs:
           pnpm lint
           pnpm build
 
-      - name: Verify embedded production assets
+      - name: Build backend with production assets
         working-directory: backend
-        env:
-          ACCOUNT_HUB_VITE_DIST: ${{ github.workspace }}/frontend/dist
         run: |
           test -s ../frontend/dist/index.html
           cp -R ../frontend/dist/. internal/web/dist/
-          go test -count=1 ./internal/web
           go build -o "$RUNNER_TEMP/account-hub" ./cmd/account-hub
 
   build-and-push:

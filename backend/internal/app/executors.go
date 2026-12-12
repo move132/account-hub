@@ -40,7 +40,7 @@ func registerExecutors(manager *job.Manager, settingRepository *settings.Reposit
 		if err := json.Unmarshal(payload, &input); err != nil {
 			return err
 		}
-		return tokens.Import(ctx, input)
+		return tokens.Import(token.WithOperationKey(ctx, jobOperationKey(ctx)), input)
 	}, nil)
 	register("token", "check", func(ctx context.Context, id string, _ json.RawMessage) error {
 		_, err := tokens.Check(token.WithOperationKey(ctx, jobOperationKey(ctx)), id)
@@ -74,7 +74,7 @@ func registerExecutors(manager *job.Manager, settingRepository *settings.Reposit
 		if err := json.Unmarshal(payload, &input); err != nil {
 			return err
 		}
-		return dreaminaService.Import(ctx, input)
+		return dreaminaService.Import(dreamina.WithOperationKey(ctx, jobOperationKey(ctx)), input)
 	}, nil)
 	register("dreamina", "check", func(ctx context.Context, id string, _ json.RawMessage) error {
 		_, _, err := dreaminaService.Check(dreamina.WithOperationKey(ctx, jobOperationKey(ctx)), id)

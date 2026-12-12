@@ -2,6 +2,7 @@ package token
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -122,21 +123,19 @@ func importPreviewFields(input CreateInput) map[string]any {
 	}
 }
 
-// Import also handles an Access Token inserted after preview or by another
-// queued import.
 func (s *Service) Import(ctx context.Context, input CreateInput) error {
-	_, err := s.Create(ctx, input)
-	if err == nil || !IsUniqueError(err) || strings.TrimSpace(input.AccessToken) == "" {
-		return err
-	}
-	existing, lookupErr := s.repository.ExistingAccessTokens(ctx, []string{strings.TrimSpace(strings.TrimPrefix(input.AccessToken, "Bearer "))})
-	if lookupErr != nil {
-		return lookupErr
-	}
-	if len(existing) > 0 {
-		return nil
-	}
-	return err
+	return accountimport.Commit(ctx, s.repository.db, "token", operationKey(ctx), func(tx *sql.Tx) (string, error) {
+		normalized, err := normalizeCreate(input)
+		if err != nil {
+			return "", err
+		}
+		record, err := s.repository.createRecord(ctx, tx, normalized)
+		if !IsUniqueError(err) {
+			return record.ID, err
+		}
+		return accountimport.ExistingID(tx.QueryRowContext(ctx,
+			"SELECT id FROM tokens WHERE access_token=?", normalized.AccessToken), err)
+	})
 }
 
 type ImportJobCreator = accountimport.JobCreator

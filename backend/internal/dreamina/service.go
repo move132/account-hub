@@ -12,7 +12,6 @@ import (
 	"account-hub/internal/settings"
 	"account-hub/pkg/apperror"
 	dreaminasdk "account-hub/pkg/dreamina"
-	"account-hub/pkg/refreshpolicy"
 	"account-hub/pkg/security"
 	"account-hub/pkg/upstream"
 )
@@ -68,7 +67,7 @@ func ToView(record Record) View {
 }
 
 func ToEditView(record Record) EditView {
-	return EditView{View: ToView(record), Password: record.Password, SessionID: record.SessionID}
+	return EditView{View: ToView(record), CredentialVersion: record.CredentialVersion, Password: record.Password, SessionID: record.SessionID}
 }
 
 func normalizeCreate(input CreateInput) (CreateInput, error) {
@@ -146,8 +145,17 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (Vie
 		}
 		input.Email = &normalized
 	}
-	if input.Password != nil && strings.TrimSpace(*input.Password) == "" {
-		return View{}, apperror.New(apperror.Validation, "password 不能为空")
+	if input.Password != nil {
+		input.Password = new(strings.TrimSpace(*input.Password))
+		if *input.Password == "" {
+			return View{}, apperror.New(apperror.Validation, "password 不能为空")
+		}
+	}
+	if input.SessionID != nil {
+		input.SessionID = new(strings.TrimSpace(*input.SessionID))
+	}
+	if input.Note != nil {
+		input.Note = new(strings.TrimSpace(*input.Note))
 	}
 	if input.Status != nil && *input.Status != "enabled" && *input.Status != "disabled" {
 		return View{}, apperror.New(apperror.Validation, "status 只能是 enabled 或 disabled")
@@ -191,127 +199,6 @@ func validateOptionalLengths(input UpdateInput) error {
 }
 
 func (s *Service) Delete(ctx context.Context, id string) error { return s.repository.Delete(ctx, id) }
-
-func (s *Service) Check(ctx context.Context, id string) (View, CreditResult, error) {
-	record, err := s.repository.Get(ctx, id)
-	if err != nil {
-		return View{}, CreditResult{}, err
-	}
-	if completed, err := s.repository.operationCompleted(ctx, id, "check"); err != nil {
-		return viewForError(record, err), CreditResult{}, err
-	} else if completed {
-		return ToView(record), CreditResult{Balance: record.CreditBalance}, nil
-	}
-	if record.SessionID == "" {
-		return ToView(record), CreditResult{}, apperror.New(apperror.Validation, "该账号没有 session_id")
-	}
-	attempt, err := s.newAttempt(ctx, record, "check")
-	if err != nil {
-		return viewForError(record, err), CreditResult{}, err
-	}
-	credit, operationErr := s.client.Check(ctx, record.SessionID)
-	s.finishAttempt(&attempt, operationErr)
-	writeCtx, cancel := completionContext(ctx)
-	defer cancel()
-	updated, err := s.repository.CompleteCheck(writeCtx, record, checkState(operationErr), credit.Balance, attempt.ErrorCode, attempt.ErrorMessage, attempt)
-	if err != nil {
-		return viewForError(record, err), CreditResult{}, err
-	}
-	s.notifyFailure(updated, attempt, operationErr)
-	return ToView(updated), credit, operationErr
-}
-
-func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
-	record, err := s.repository.Get(ctx, id)
-	if err != nil {
-		return View{}, err
-	}
-	if prev, found, err := s.repository.recordedOperation(ctx, id, "refresh"); err != nil {
-		return viewForError(record, err), err
-	} else if found {
-		if prev.Status == "succeeded" {
-			return ToView(record), nil
-		}
-		return ToView(record), recordedOperationError(prev)
-	}
-	if refreshpolicy.IsScheduled(ctx) {
-		policy, err := s.settings.Snapshot(ctx)
-		if err != nil {
-			return ToView(record), err
-		}
-		if err := refreshpolicy.CheckEligibility(policy.Dreamina.Enabled, record.Status, record.NextRefreshAt, s.now()); err != nil {
-			return ToView(record), err
-		}
-	}
-	attempt, err := s.newAttempt(ctx, record, "refresh")
-	if err != nil {
-		return viewForError(record, err), err
-	}
-	login, operationErr := s.client.Login(ctx, record.Email, record.Password)
-	s.finishAttempt(&attempt, operationErr)
-	if refreshpolicy.ReplayScheduledFailure(ctx, operationErr) {
-		attempt.OperationKey = operationKey(ctx)
-	}
-	writeCtx, cancel := completionContext(ctx)
-	defer cancel()
-	interval := s.refreshInterval(writeCtx)
-	next := refreshpolicy.NextDeadline(ctx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), interval, operationErr)
-	updated, err := s.repository.CompleteRefresh(writeCtx, record, login, next, attempt)
-	if err != nil {
-		if IsUniqueError(err) {
-			return s.recordRefreshDuplicate(writeCtx, ctx, record, attempt, interval, err)
-		}
-		s.logger.Error("dreamina refresh outcome could not be committed", "account_id", id, "error", err, "upstream_succeeded", operationErr == nil)
-		return viewForError(record, err), err
-	}
-	s.notifyFailure(updated, attempt, operationErr)
-	return ToView(updated), operationErr
-}
-
-func (s *Service) recordRefreshDuplicate(writeCtx, callCtx context.Context, record Record, attempt Attempt, interval time.Duration, cause error) (View, error) {
-	dupErr := apperror.Wrap(apperror.Conflict, "刷新得到的 Session ID 已被其他账号使用", cause)
-	completed := s.now().UTC().UnixMilli()
-	attempt.CompletedAt = &completed
-	attempt.Status = "failed"
-	attempt.ErrorCode = "DREAMINA_DUPLICATE"
-	attempt.ErrorMessage = dupErr.Error()
-	attempt.OperationKey = operationKey(callCtx)
-	backoff := refreshpolicy.NextDeadline(writeCtx, record.NextRefreshAt, record.RefreshFailures, s.now().UTC(), interval, dupErr)
-	updated, fallbackErr := s.repository.RecordRefreshFailure(writeCtx, record, backoff, attempt)
-	if fallbackErr != nil {
-		s.logger.Error("dreamina refresh unique conflict backoff failed", "account_id", record.ID, "error", fallbackErr, "cause", cause)
-		return viewForError(record, fallbackErr), dupErr
-	}
-	s.notifyFailure(updated, attempt, dupErr)
-	return ToView(updated), dupErr
-}
-
-func recordedOperationError(prev Attempt) error {
-	code := prev.ErrorCode
-	if code == "" {
-		code = upstream.Unknown
-	}
-	message := prev.ErrorMessage
-	if message == "" {
-		message = code
-	}
-	return &upstream.Error{Code: code, Message: message}
-}
-
-func (s *Service) Credit(ctx context.Context, id string) (CreditResult, error) {
-	_, credit, err := s.Check(ctx, id)
-	return credit, err
-}
-
-func checkState(err error) string {
-	if err == nil {
-		return "valid"
-	}
-	if upstream.Code(err) == upstream.InvalidCredentials {
-		return "invalid"
-	}
-	return "error"
-}
 
 func (s *Service) newAttempt(ctx context.Context, record Record, operation string) (Attempt, error) {
 	id, err := security.RandomID("da")
@@ -392,15 +279,6 @@ func (s *Service) SetStatus(ctx context.Context, id, status string) error {
 
 func (s *Service) DueIDs(ctx context.Context, limit int) ([]string, error) {
 	return s.repository.DueIDs(ctx, s.now().UTC().UnixMilli(), limit)
-}
-
-func (s *Service) refreshInterval(ctx context.Context) time.Duration {
-	snapshot, err := s.settings.Snapshot(ctx)
-	if err != nil {
-		s.logger.Warn("read refresh policy", "error", err)
-		return 7 * 24 * time.Hour
-	}
-	return snapshot.Dreamina.Interval
 }
 
 func viewForError(record Record, err error) View {

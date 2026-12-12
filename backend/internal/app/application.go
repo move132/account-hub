@@ -30,26 +30,26 @@ import (
 )
 
 type Application struct {
-	config            Config
-	logger            *slog.Logger
-	runtimeLogs       *logging.Buffer
-	db                *sql.DB
-	server            *http.Server
+	config        Config
+	logger        *slog.Logger
+	runtimeLogs   *logging.Buffer
+	db            *sql.DB
+	server        *http.Server
 	cancel        context.CancelFunc
 	notifications *notify.Dispatcher
 	jobs          *job.Manager
-	scheduler         *scheduler.Scheduler
-	workers           sync.WaitGroup
-	upstreams         []*upstream.Client
-	maintenance       func(context.Context) error
-	lifecycleMu       sync.Mutex
-	started           bool
-	stopping          bool
-	backgroundErr     error
-	runErrors         chan error
-	shutdownOnce      sync.Once
-	shutdownDone      chan struct{}
-	shutdownErr       error
+	scheduler     *scheduler.Scheduler
+	workers       sync.WaitGroup
+	upstreams     []*upstream.Client
+	maintenance   func(context.Context) error
+	lifecycleMu   sync.Mutex
+	started       bool
+	stopping      bool
+	backgroundErr error
+	runErrors     chan error
+	shutdownOnce  sync.Once
+	shutdownDone  chan struct{}
+	shutdownErr   error
 }
 
 func New(ctx context.Context, config Config, logger *slog.Logger) (*Application, error) {
@@ -125,19 +125,7 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 			return snapshot.Dreamina.Enabled, snapshot.Dreamina.BatchSize, err
 		}},
 	)
-	settingService := settings.NewService(settingRepository, func(ctx context.Context, db storage.DBTX, change settings.Change) error {
-		if change.After.Token.Enabled && (change.Keys["token_refresh_interval_hours"] || change.Keys["token_auto_refresh_enabled"]) {
-			if err := tokenRepository.Reschedule(ctx, db, change.After.Token.Interval.Milliseconds()); err != nil {
-				return err
-			}
-		}
-		if change.After.Dreamina.Enabled && (change.Keys["dreamina_refresh_interval_days"] || change.Keys["dreamina_auto_refresh_enabled"]) {
-			if err := dreaminaRepository.Reschedule(ctx, db, change.After.Dreamina.Interval.Milliseconds()); err != nil {
-				return err
-			}
-		}
-		return nil
-	}).WithAudit(auditRepository)
+	settingService := settings.NewService(settingRepository, refreshScheduleEffect(tokenRepository, dreaminaRepository)).WithAudit(auditRepository)
 	settingHandler := settings.NewHandler(settingService, settings.NewMaintenance(db).WithAudit(auditRepository)).WithAPIKeys(apiKeyService).WithWeComTester(wecomNotifier, auditRepository)
 	auditHandler := audit.NewHandler(auditRepository)
 	runtimeLogHandler := runtimelog.NewHandler(runtimeLogs, authRepository)
@@ -148,7 +136,7 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 		db: db, jobs: jobManager, scheduler: jobScheduler,
 		notifications: notifications,
 		upstreams:     []*upstream.Client{upstreamClient, tokenUpstreamClient},
-		runErrors:         make(chan error, 1), shutdownDone: make(chan struct{}),
+		runErrors:     make(chan error, 1), shutdownDone: make(chan struct{}),
 		maintenance: func(ctx context.Context) error {
 			sessionErr := authRepository.DeleteExpiredSessions(ctx)
 			deleted, keyErr := idempotencyStore.PruneExpired(ctx)
@@ -170,4 +158,20 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 35 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 60 * time.Second,
 	}
 	return application, nil
+}
+
+func refreshScheduleEffect(tokenRepository *token.Repository, dreaminaRepository *dreamina.Repository) settings.ChangeEffect {
+	return func(ctx context.Context, db storage.DBTX, change settings.Change) error {
+		if change.After.Token.Enabled && (change.Keys["token_refresh_interval_hours"] || change.Keys["token_auto_refresh_enabled"]) {
+			if err := tokenRepository.Reschedule(ctx, db, change.After.Token.Interval.Milliseconds()); err != nil {
+				return err
+			}
+		}
+		if change.After.Dreamina.Enabled && (change.Keys["dreamina_refresh_interval_days"] || change.Keys["dreamina_auto_refresh_enabled"]) {
+			if err := dreaminaRepository.Reschedule(ctx, db, change.After.Dreamina.Interval.Milliseconds()); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 }

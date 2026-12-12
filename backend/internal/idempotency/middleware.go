@@ -54,7 +54,9 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 		}
 		record, created, err := m.store.Reserve(r.Context(), Request{ActorID: caller.ActorID(), Route: route, Key: key, Hash: hex.EncodeToString(hash[:])})
 		if err != nil {
-			if errors.Is(err, ErrConflict) {
+			if errors.Is(err, ErrDeleted) {
+				httpserver.Error(w, r, http.StatusGone, "JOB_DELETED", ErrDeleted.Error(), nil)
+			} else if errors.Is(err, ErrConflict) {
 				httpserver.Error(w, r, http.StatusConflict, "IDEMPOTENCY_CONFLICT", "Idempotency-Key 已用于不同请求", nil)
 			} else {
 				httpserver.Error(w, r, http.StatusInternalServerError, "IDEMPOTENCY_STORE_FAILED", "幂等记录读取失败", nil)

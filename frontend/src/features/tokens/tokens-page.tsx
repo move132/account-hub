@@ -22,6 +22,7 @@ import {
   Spinner,
   type Column,
 } from "@/components/ui";
+import { useAccountEditor } from "@/hooks/use-account-editor";
 import { useAccountList } from "@/hooks/use-account-list";
 import { JobPoller, useTrackedJobs } from "@/hooks/use-job-poller";
 import { errorMessage, saveBlob } from "@/lib/api";
@@ -29,7 +30,7 @@ import { formatDateTime } from "@/lib/format";
 import { useToast } from "@/providers/toast-provider";
 import { createTokenBatchJob, deleteToken, exportTokens, fetchTokenForEdit, fetchTokens, runTokenAction } from "./api";
 import { TokenFormDialog } from "./components/token-form-dialog";
-import type { TokenEditView, TokenView } from "./types";
+import type { TokenView } from "./types";
 
 const TokenContentDialog = lazy(() => import("./components/token-content-dialog"));
 const TokenImportDialog = lazy(() =>
@@ -54,23 +55,12 @@ export function TokensPage() {
   const { page, pageSize, searchInput, status, checkState, updateParam, items, total, totalPages, loading, selected, setSelected, reload } =
     useAccountList(fetchTokens, "GPT账号加载失败");
   const { jobs, trackJob, clearJob } = useTrackedJobs();
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<TokenEditView | null>(null);
+  const { editor, openCreate, openEdit } = useAccountEditor(fetchTokenForEdit, reload);
   const [deleting, setDeleting] = useState<TokenView | null>(null);
   const [content, setContent] = useState<TokenView | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const { notify } = useToast();
-
-  const openCreate = () => { setEditing(null); setFormOpen(true); };
-  const openEdit = useCallback(async (item: TokenView) => {
-    try {
-      setEditing(await fetchTokenForEdit(item.id));
-      setFormOpen(true);
-    } catch (error) {
-      notify("加载编辑信息失败", errorMessage(error), "danger");
-    }
-  }, [notify]);
 
   const remove = async () => {
     if (!deleting) return;
@@ -188,7 +178,7 @@ export function TokensPage() {
         {loading ? <LoadingPanel /> : <DataTable columns={columns} rows={items} selected={selected} onSelectionChange={setSelected} emptyText="还没有 GPT账号" />}
         <Pagination page={page} totalPages={totalPages} pageSize={pageSize} onPageSizeChange={(value) => updateParam("page_size", String(value))} onPageChange={(value) => updateParam("page", String(value))} />
       </Card>
-      <TokenFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={reload} />
+      {editor ? <TokenFormDialog key={editor.editing?.id} editor={editor} /> : null}
       <ConfirmDialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)} title="删除 GPT账号" description={`确定删除 ${deleting?.email || deleting?.name || "该 GPT账号"}？凭据将立即删除。`} confirmLabel="删除" danger onConfirm={() => void remove()} />
     </>
   );

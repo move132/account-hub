@@ -13,6 +13,7 @@ export function Dialog({
   children,
   contentClassName,
   modal = true,
+  pending = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -21,9 +22,10 @@ export function Dialog({
   children: ReactNode;
   contentClassName?: string;
   modal?: boolean;
+  pending?: boolean;
 }) {
   return (
-    <RadixDialog.Root open={open} onOpenChange={onOpenChange} modal={modal}>
+    <RadixDialog.Root open={open} onOpenChange={pending ? undefined : onOpenChange} modal={modal}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="fixed inset-0 z-40 bg-black/70 backdrop-blur-[2px]" />
         <RadixDialog.Content
@@ -42,7 +44,8 @@ export function Dialog({
           </div>
           {children}
           <RadixDialog.Close
-            className="absolute right-3 top-3 grid size-7 place-items-center rounded-md text-app-subtle outline-none hover:bg-app-hover hover:text-app-foreground"
+            disabled={pending}
+            className="absolute right-3 top-3 grid size-7 place-items-center rounded-md text-app-subtle outline-none hover:bg-app-hover hover:text-app-foreground disabled:cursor-not-allowed disabled:opacity-50"
             aria-label="关闭"
           >
             <X aria-hidden="true" className="size-3.5" />

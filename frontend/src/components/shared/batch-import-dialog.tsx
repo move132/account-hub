@@ -14,8 +14,9 @@ import {
   Textarea,
   type Column,
 } from "@/components/ui";
-import { api, createRequestId, errorMessage } from "@/lib/api";
+import { errorMessage } from "@/lib/api";
 import { useToast } from "@/providers/toast-provider";
+import { createBatchImportRequest } from "./batch-import-request";
 
 export interface ImportPreviewRowBase {
   line: number;
@@ -30,12 +31,6 @@ export interface ImportPreviewResponse<Row extends ImportPreviewRowBase> {
   valid: number;
   invalid: number;
   duplicates: number;
-}
-
-interface ImportCommitResponse {
-  job: { id: string } | null;
-  accepted: number;
-  skipped: number;
 }
 
 export function ImportRowStatusCell({ row }: { row: ImportPreviewRowBase }) {
@@ -114,27 +109,20 @@ export function BatchImportDialog<Row extends ImportPreviewRowBase>({
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState<"preview" | "import" | null>(null);
   const pendingRef = useRef(false);
+  const [request] = useState(createBatchImportRequest<Row>);
+  const [retryPreview, setRetryPreview] = useState(false);
   const { notify } = useToast();
 
   const hasContent = method === "paste" ? Boolean(content.trim()) : Boolean(file);
-
-  const buildBody = () => {
-    const body = new FormData();
-    if (method === "upload" && file) body.set("file", file);
-    else body.set("content", content);
-    return body;
-  };
 
   const run = async (action: "preview" | "import") => {
     if (pendingRef.current || !hasContent) return;
     pendingRef.current = true;
     setPending(action);
     try {
-      const checked = await api<ImportPreviewResponse<Row>>(`${endpoint}?dry_run=true`, {
-        method: "POST",
-        body: buildBody(),
-      });
-      if (action === "preview" || checked.invalid > 0) {
+      const { preview: checked, result, retry } = await request(endpoint, method === "paste" ? content : file!, action);
+      if (checked) {
+        setRetryPreview(retry);
         setPreview(checked);
         setPage(1);
         if (action === "import" && checked.invalid > 0) {
@@ -142,11 +130,6 @@ export function BatchImportDialog<Row extends ImportPreviewRowBase>({
         }
         return;
       }
-      const result = await api<ImportCommitResponse>(`${endpoint}?dry_run=false`, {
-        method: "POST",
-        headers: { "Idempotency-Key": createRequestId() },
-        body: buildBody(),
-      });
       notify(
         result.job ? jobCreatedTitle : allSkippedTitle,
         result.job
@@ -197,10 +180,10 @@ export function BatchImportDialog<Row extends ImportPreviewRowBase>({
             </Button>
             <Button
               variant="primary"
-              disabled={Boolean(pending) || preview.invalid > 0 || preview.valid === 0}
+              disabled={Boolean(pending) || (!retryPreview && (preview.invalid > 0 || preview.valid === 0))}
               onClick={() => void run("import")}
             >
-              {pending === "import" ? "导入中…" : "确认导入"}
+              {pending === "import" ? "导入中…" : retryPreview ? "重试导入" : "确认导入"}
             </Button>
           </div>
         </div>

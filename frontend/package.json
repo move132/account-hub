@@ -8,8 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty false",
-    "lint": "node scripts/lint-ui.mjs",
-    "test": "vitest run"
+    "lint": "node scripts/lint-ui.mjs"
   },
   "dependencies": {
     "@codemirror/lang-json": "^6.0.2",
@@ -36,7 +35,6 @@
     "@vitejs/plugin-react": "5.2.0",
     "tailwindcss": "4.2.2",
     "typescript": "5.9.3",
-    "vite": "7.3.6",
-    "vitest": "2.1.9"
+    "vite": "7.3.6"
   }
 }

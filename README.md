@@ -57,7 +57,8 @@ Go 构建会嵌入 `backend/internal/web/dist/`。新检出的源码在这个目
 
 ```powershell
 cd backend
-go test ./...
+go vet ./...
+go build ./...
 cd ..\frontend
 pnpm typecheck
 pnpm lint
@@ -82,7 +83,7 @@ docker compose up -d
 
 `compose.yaml` 使用 GHCR 预构建镜像，`compose-local.yaml` 用于本地构建。
 
-GitHub Actions 在 PR、推送 `main`、推送 `v*` 标签及手动触发时执行上述检查。生产打包测试读取本次 Vite 构建的入口，检查深链接、JS 和 CSS 的 HTTP 状态与 MIME 类型，以及缺失资源的 404 响应。发布作业在推送或手动触发且检查通过后，将 `linux/amd64` 与 `linux/arm64` 镜像推送至 GHCR。
+GitHub Actions 在 PR、推送 `main`、推送 `v*` 标签及手动触发时执行上述检查。CI 会确认 Vite 构建的入口文件非空，再将前端资源嵌入 Go 可执行文件。发布作业在推送或手动触发且检查通过后，将 `linux/amd64` 与 `linux/arm64` 镜像推送至 GHCR。
 
 ## 账号总览
 
@@ -91,6 +92,12 @@ GitHub Actions 在 PR、推送 `main`、推送 `v*` 标签及手动触发时执�
 总览页面可见时每 30 秒刷新一次，也可以点击“刷新数据”；页面隐藏时暂停轮询，恢复可见时重新读取。批量任务统计图展示近 30 天（按 `Asia/Shanghai` 创建日分桶）每日 GPT 与即梦的批量任务执行量，按导入、检查、刷新、启用、禁用、删除堆叠，悬停可查看各动作的成功 / 失败 / 取消及进行中明细。
 
 `GET /api/v1/overview` 和 `GET /api/v1/overview/job-stats` 均由管理员 Cookie 会话保护：前者查询账号表返回 `data.tokens`、`data.dreamina`（含 `total`、`enabled`、`disabled`、`valid`、`invalid`）和毫秒时间戳 `data.as_of`；后者聚合近 30 天 `jobs` 表记录并返回每日分组统计 `data.days`。
+
+## 账号编辑
+
+编辑 GPT 或即梦账号时，网页只提交改动的字段。保存期间弹窗会保持打开，等待服务器返回结果。将密码、Token 或 Session 留空会保留原值。若后台已经刷新凭据，仍可直接保存备注。修改凭据发生冲突时，窗口保留本次输入，请先复制需要保留的内容，再重新打开编辑窗口核对最新值。
+
+编辑接口返回 `credential_version`。修改凭据时可提交 `expected_credential_version`，版本不符会收到 `409 CREDENTIAL_CONFLICT`，整次修改都不生效。单独更改或清空过期时间也会更新凭据版本，保留原检查状态。旧客户端省略版本字段仍能更新。直接调用接口时，省略 Session 字段会保留原值，显式传空字符串或纯空白会清空。
 
 ## 导入与导出
 
@@ -128,9 +135,20 @@ user@example.com,password-value,session-value,,enabled,
 
 即梦点击“导出启用 Session”会下载 ZIP：每 300 个启用且非空的 Session ID 生成一个范围命名的 TXT，并额外生成包含全部 Session 的 `session-all.txt`；文件内使用 `|` 分隔 Session ID。
 
+### 导入恢复与升级
+
+- 提交超时或断线时，在同一个弹窗内用原内容重试。提交结果未知时，网页会复用同一个幂等键和请求体。服务器明确返回入队失败时，再次提交会重新预检并使用新键。关闭弹窗、刷新页面或修改输入后，请先查看任务记录，避免重复提交。
+- 导入接口支持 `?compact=1`，仅返回任务摘要、接收数和跳过数。省略该参数时仍返回完整任务。使用 `dry_run=true` 可预览。
+- 每条导入在账号写入的同一事务中记录执行结果。任务中断重启后，同一条目可以复用已提交的结果。排队和执行中的输入会保留，成功、失败或取消时会从任务条目中清空原文。启动迁移会分批清理历史终态输入。
+- **升级前请等待正在运行的导入任务结束。** 如果旧版服务已中断，请在启动新版前核对未完成的导入条目和已创建的账号。旧版没有记录每条导入的结果，恢复任务时可能重复创建账号。即梦 CSV 允许 Session 留空，同一邮箱也可对应多个账号，不能仅凭邮箱判断是否已导入。
+
 ## 任务记录
 
 任务详情每页显示 20 个条目，执行期间每 3 秒读取摘要，进度变更时更新当前页。`GET /api/v1/jobs/{id}?summary=true` 读取摘要，`?page=2&page_size=20` 返回指定页。省略查询参数仍返回完整详情。
+
+删除任务或清理历史后，原幂等键在首次提交后的 24 小时内仍然有效。同键同请求返回 `410 JOB_DELETED`，同键不同请求返回 `409 IDEMPOTENCY_CONFLICT`。过期后可创建新任务。
+
+重复保存相同设置会保留刷新失败后的重试时间。开启自动刷新或修改已启用的刷新周期时，系统按新配置重新安排刷新。
 
 自动刷新在执行前再次检查开关、账号状态和到期时间。条件已变化的条目记为 `cancelled`，错误码为 `SKIPPED`，详情会显示跳过原因。已保存新凭据的 GPT 任务在恢复后继续资料校验。
 

@@ -21,6 +21,7 @@ import {
   TooltipText,
   type Column,
 } from "@/components/ui";
+import { useAccountEditor } from "@/hooks/use-account-editor";
 import { useAccountList } from "@/hooks/use-account-list";
 import { JobPoller, useTrackedJobs } from "@/hooks/use-job-poller";
 import { errorMessage, saveBlob } from "@/lib/api";
@@ -37,7 +38,7 @@ import {
 import { DreaminaAssetsDialog } from "./components/dreamina-assets-dialog";
 import { DreaminaFormDialog } from "./components/dreamina-form-dialog";
 import { DreaminaImportDialog } from "./components/dreamina-import-dialog";
-import type { DreaminaEditView, DreaminaView } from "./types";
+import type { DreaminaView } from "./types";
 
 const statusFilterOptions = [
   { value: "all", label: "全部状态" },
@@ -57,23 +58,12 @@ export function DreaminaPage() {
   const { page, pageSize, searchInput, status, checkState, updateParam, items, total, totalPages, loading, selected, setSelected, reload } =
     useAccountList(fetchDreaminaAccounts, "即梦账号加载失败");
   const { jobs, trackJob, clearJob } = useTrackedJobs();
-  const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<DreaminaEditView | null>(null);
+  const { editor, openCreate, openEdit } = useAccountEditor(fetchDreaminaAccountForEdit, reload);
   const [deleting, setDeleting] = useState<DreaminaView | null>(null);
   const [assetsAccount, setAssetsAccount] = useState<DreaminaView | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const { notify } = useToast();
-
-  const openCreate = () => { setEditing(null); setFormOpen(true); };
-  const openEdit = useCallback(async (item: DreaminaView) => {
-    try {
-      setEditing(await fetchDreaminaAccountForEdit(item.id));
-      setFormOpen(true);
-    } catch (error) {
-      notify("加载编辑信息失败", errorMessage(error), "danger");
-    }
-  }, [notify]);
 
   const remove = async () => {
     if (!deleting) return;
@@ -186,7 +176,7 @@ export function DreaminaPage() {
         <Pagination page={page} totalPages={totalPages} pageSize={pageSize} onPageSizeChange={(value) => updateParam("page_size", String(value))} onPageChange={(value) => updateParam("page", String(value))} />
       </Card>
       <DreaminaAssetsDialog open={Boolean(assetsAccount)} onOpenChange={(open) => !open && setAssetsAccount(null)} accountId={assetsAccount?.id || ""} email={assetsAccount?.email || ""} hasSessionId={Boolean(assetsAccount?.has_session_id)} />
-      <DreaminaFormDialog open={formOpen} editing={editing} onOpenChange={setFormOpen} onSaved={reload} />
+      {editor ? <DreaminaFormDialog key={editor.editing?.id} editor={editor} /> : null}
       {importOpen ? <DreaminaImportDialog onClose={() => setImportOpen(false)} onImported={(id, skipped) => {
         if (id) trackJob({ id, skipped, completedTitle: "Session 导入完成" });
         else reload();

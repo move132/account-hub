@@ -179,8 +179,14 @@ func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Record, int
 		args = append(args, filter.CheckState)
 	}
 	clause := strings.Join(where, " AND ")
+	// Count and page must share a snapshot even if rows change while paging.
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, 0, err
+	}
+	defer tx.Rollback()
 	var total int
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM tokens WHERE "+clause, args...).Scan(&total); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(1) FROM tokens WHERE "+clause, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	sortColumn := map[string]string{"name": "name", "email": "email", "status": "status", "updated_at": "updated_at", "created_at": "created_at"}[filter.Sort]
@@ -192,7 +198,7 @@ func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Record, int
 		order = "ASC"
 	}
 	queryArgs := append(append([]any{}, args...), filter.PageSize, (filter.Page-1)*filter.PageSize)
-	rows, err := r.db.QueryContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE "+clause+" ORDER BY "+sortColumn+" "+order+" LIMIT ? OFFSET ?", queryArgs...)
+	rows, err := tx.QueryContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE "+clause+" ORDER BY "+sortColumn+" "+order+", id "+order+" LIMIT ? OFFSET ?", queryArgs...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -209,10 +215,6 @@ func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Record, int
 }
 
 const accessTokenLookup = "SELECT access_token FROM tokens WHERE access_token IN"
-
-func (r *Repository) ExistingAccessTokens(ctx context.Context, tokens []string) (map[string]struct{}, error) {
-	return existingTokens(ctx, r.db, accessTokenLookup, tokens)
-}
 
 func (r *Repository) existingImportTokens(ctx context.Context, access, sessions []string) (map[string]struct{}, map[string]struct{}, error) {
 	if len(access) == 0 {
@@ -336,10 +338,19 @@ func (r *Repository) Update(ctx context.Context, id string, input UpdateInput) (
 		}
 		return Record{}, err
 	}
+	// Older clients omit the version. Metadata-only edits never overwrite a refresh.
+	writesCredentials := input.AccessToken != nil || input.SessionToken != nil || input.AccessExpiresAt != nil
+	if writesCredentials && input.ExpectedCredentialVersion != nil && *input.ExpectedCredentialVersion != current.CredentialVersion {
+		return Record{}, ErrCredentialConflict
+	}
 	credentialsChanged := (input.AccessToken != nil && *input.AccessToken != current.AccessToken) ||
 		(input.SessionToken != nil && *input.SessionToken != current.SessionToken)
+	expiryChanged := input.AccessExpiresAt != nil && *input.AccessExpiresAt != current.AccessExpiresAt
+	if credentialsChanged || expiryChanged {
+		sets = append(sets, "credential_version = credential_version + 1")
+	}
 	if credentialsChanged {
-		sets = append(sets, "credential_version = credential_version + 1", "refresh_failures = 0", "check_state = 'unchecked'", "last_checked_at = NULL", "last_error_code = NULL", "last_error_message = NULL")
+		sets = append(sets, "refresh_failures = 0", "check_state = 'unchecked'", "last_checked_at = NULL", "last_error_code = NULL", "last_error_message = NULL")
 	}
 	sets = append(sets, "updated_at = ?")
 	args = append(args, time.Now().UTC().UnixMilli(), id, current.CredentialVersion)

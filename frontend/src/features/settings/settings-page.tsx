@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Card, LoadingPanel, PageHeader } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
+import { createLatestRequest } from "@/lib/latest-request";
 import { useToast } from "@/providers/toast-provider";
-import { fetchSettings, testWeComNotification, updateSettings } from "./api";
+import { fetchSettings, testWeComNotification } from "./api";
 import { ApiKeySettings } from "./components/api-key-settings";
 import { HistoryCleanupCard } from "./components/history-cleanup-card";
 import { SettingGroupCard } from "./components/setting-group-card";
+import { createSettingsDraft, prepareSettingsSave } from "./settings-draft";
 import type { ApiKeyView, Setting, SettingGroupKey, SettingValue, WeComNotifyMode } from "./types";
 
 const TOP_GROUPS: SettingGroupKey[] = ["token", "dreamina", "network"];
 
-const toValues = (settings: Setting[]) => Object.fromEntries(settings.map((item) => [item.key, item.value]));
-
 export function SettingsPage() {
-  const [items, setItems] = useState<Setting[]>([]);
-  const [values, setValues] = useState<Record<string, SettingValue>>({});
-  const [dirty, setDirty] = useState(new Set<string>());
+  const [request] = useState(createLatestRequest);
+  const [draft, setDraft] = useState(() => createSettingsDraft([]));
+  const { items, values } = draft;
   const [apiKeys, setApiKeys] = useState<ApiKeyView[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -23,33 +23,30 @@ export function SettingsPage() {
   const [testingWeCom, setTestingWeCom] = useState(false);
   const { notify } = useToast();
 
-  const applySettings = (settings: Setting[]) => {
-    setItems(settings);
-    setValues(toValues(settings));
-    setDirty(new Set());
-  };
-
-  const load = useCallback(async () => {
+  const load = useCallback(() => {
     setLoading(true);
     setLoadError("");
-    try {
-      const data = await fetchSettings();
-      applySettings(data.settings);
-      setApiKeys(data.api_keys ?? []);
-    } catch (error) {
-      const message = errorMessage(error);
-      setLoadError(message);
-      notify("设置加载失败", message, "danger");
-    } finally {
-      setLoading(false);
-    }
-  }, [notify]);
+    return request.run(
+      fetchSettings,
+      (data) => {
+        setDraft(createSettingsDraft(data.settings));
+        setApiKeys(data.api_keys ?? []);
+      },
+      (error) => {
+        const message = errorMessage(error);
+        setLoadError(message);
+        notify("设置加载失败", message, "danger");
+      },
+      () => setLoading(false),
+    );
+  }, [notify, request]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    return request.abort;
+  }, [load, request]);
 
-  const dirtyCount = dirty.size;
+  const { count: dirtyCount, submit } = prepareSettingsSave(draft);
   useEffect(() => {
     if (dirtyCount === 0) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -64,23 +61,21 @@ export function SettingsPage() {
   }, [items]);
 
   const change = (key: string, value: SettingValue) => {
-    setValues((current) => ({ ...current, [key]: value }));
-    setDirty((current) => new Set(current).add(key));
+    setDraft((current) => ({ ...current, values: { ...current.values, [key]: value } }));
   };
 
-  const save = async () => {
-    if (!dirty.size) return;
+  const save = () => {
+    if (!dirtyCount || saving) return;
     setSaving(true);
-    try {
-      const updates = Object.fromEntries([...dirty].map((key) => [key, values[key]]));
-      const data = await updateSettings(updates);
-      applySettings(data.settings);
-      notify("设置已保存");
-    } catch (error) {
-      notify("保存失败", errorMessage(error), "danger");
-    } finally {
-      setSaving(false);
-    }
+    return request.run(
+      submit,
+      (merge) => {
+        setDraft(merge);
+        notify("设置已保存");
+      },
+      (error) => notify("保存失败", errorMessage(error), "danger"),
+      () => setSaving(false),
+    );
   };
 
   const wecomMode: WeComNotifyMode = values.wecom_notify_mode === "mcp" ? "mcp" : "webhook";
@@ -135,8 +130,8 @@ export function SettingsPage() {
         title="系统设置"
         description="管理 API Key、账号刷新、网络代理、企业微信通知与历史日志"
         actions={
-          <Button variant="primary" disabled={!dirty.size || saving} onClick={() => void save()}>
-            {saving ? "保存中…" : `保存设置${dirty.size ? ` (${dirty.size})` : ""}`}
+          <Button variant="primary" disabled={!dirtyCount || saving} onClick={() => void save()}>
+            {saving ? "保存中…" : `保存设置${dirtyCount ? ` (${dirtyCount})` : ""}`}
           </Button>
         }
       />

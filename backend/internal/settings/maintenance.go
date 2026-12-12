@@ -43,9 +43,6 @@ func (m *Maintenance) CleanupHistory(ctx context.Context, before int64) (Cleanup
 	defer tx.Rollback()
 	var result CleanupResult
 	const finishedJobs = "SELECT id FROM jobs WHERE created_at < ? AND state NOT IN ('queued', 'running') AND running = 0"
-	if _, err := tx.ExecContext(ctx, "DELETE FROM idempotency_keys WHERE resource_type = 'job' AND resource_id IN ("+finishedJobs+")", before); err != nil {
-		return CleanupResult{}, err
-	}
 	if result.Jobs, err = deleteWhere(ctx, tx, "DELETE FROM jobs WHERE id IN ("+finishedJobs+")", before); err != nil {
 		return CleanupResult{}, err
 	}
