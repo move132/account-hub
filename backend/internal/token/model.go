@@ -1,5 +1,7 @@
 package token
 
+import "account-hub/internal/accountstore"
+
 type Record struct {
 	CredentialVersion int
 	RefreshFailures   int
@@ -80,15 +82,7 @@ type UpdateInput struct {
 	Note                      *string `json:"note"`
 }
 
-type ListFilter struct {
-	Page       int
-	PageSize   int
-	Search     string
-	Status     string
-	CheckState string
-	Sort       string
-	Order      string
-}
+type ListFilter = accountstore.ListFilter
 
 type Attempt struct {
 	OperationKey string `json:"-"`

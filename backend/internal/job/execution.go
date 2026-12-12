@@ -260,20 +260,33 @@ func (m *Manager) claim(ctx context.Context, lane string) (Item, string, string,
 	var target sql.NullString
 	var kind, action string
 	var scheduled bool
-	err = tx.QueryRowContext(ctx, `SELECT i.id,i.job_id,i.target_id,i.target_label,i.payload_json,i.state,i.attempts,j.target_kind,j.action,j.created_by IS NULL
-        FROM job_items i JOIN jobs j ON j.id=i.job_id
+	// All priority keys except rowid are constant within a job. Only its
+	// first eligible item can win. The (job_id,state) index orders ties by
+	// rowid, so SQLite can stop at that item even for a very large import.
+	err = tx.QueryRowContext(ctx, `SELECT i.id,i.job_id,i.target_id,i.target_label,i.payload_json,i.state,i.attempts,j.target_kind,j.action,j.trigger_kind='auto'
+        FROM jobs j
         LEFT JOIN job_action_limits l ON l.target_kind=j.target_kind AND l.action=j.action
-        WHERE i.state='queued' AND i.available_at<=? AND j.state IN ('queued','running')
-        AND j.cancel_requested=0 AND j.target_kind=? AND COALESCE(l.available_at,0)<=? AND COALESCE(l.in_flight,0)=0
-        ORDER BY CASE WHEN j.created_by IS NULL THEN 1 ELSE 0 END,j.last_dispatched_at,j.created_at,i.rowid LIMIT 1`, now, lane, now).
+        JOIN job_items i ON i.rowid=(
+            SELECT q.rowid FROM job_items q INDEXED BY idx_job_items_job_state
+            WHERE q.job_id=j.id AND q.state='queued' AND q.available_at<=?
+            ORDER BY q.rowid LIMIT 1
+        )
+        WHERE j.state IN ('queued','running') AND j.cancel_requested=0 AND j.target_kind=?
+        AND COALESCE(l.available_at,0)<=? AND COALESCE(l.in_flight,0)=0
+        ORDER BY j.trigger_kind='auto',j.last_dispatched_at,j.created_at,i.rowid LIMIT 1`, now, lane, now).
 		Scan(&item.ID, &item.JobID, &target, &item.TargetLabel, &item.PayloadJSON, &item.State, &item.Attempts, &kind, &action, &scheduled)
 	if errors.Is(err, sql.ErrNoRows) {
 		var nextAt sql.NullInt64
-		_ = tx.QueryRowContext(ctx, `SELECT MIN(MAX(i.available_at, COALESCE(l.available_at, 0)))
-            FROM job_items i JOIN jobs j ON j.id=i.job_id
-            LEFT JOIN job_action_limits l ON l.target_kind=j.target_kind AND l.action=j.action
-            WHERE i.state='queued' AND j.state IN ('queued','running')
-            AND j.cancel_requested=0 AND j.target_kind=? AND COALESCE(l.in_flight,0)=0`, lane).Scan(&nextAt)
+		// An action's cooldown applies equally to every item in the job.
+		err = tx.QueryRowContext(ctx, `SELECT MIN(MAX(COALESCE(l.available_at,0), (
+                SELECT MIN(q.available_at) FROM job_items q WHERE q.state='queued' AND q.job_id=j.id
+            )))
+            FROM jobs j LEFT JOIN job_action_limits l ON l.target_kind=j.target_kind AND l.action=j.action
+            WHERE j.state IN ('queued','running') AND j.cancel_requested=0
+            AND j.target_kind=? AND COALESCE(l.in_flight,0)=0`, lane).Scan(&nextAt)
+		if err != nil {
+			return Item{}, "", "", false, 0, err
+		}
 		if nextAt.Valid && nextAt.Int64 > now {
 			return Item{}, "", "", false, time.Duration(nextAt.Int64-now) * time.Millisecond, nil
 		}

@@ -25,6 +25,20 @@ const accountConnections = [
   { title: "自动刷新", caption: "ALWAYS IN SYNC", icon: RefreshCw, position: "bottom-6 right-1.5", tone: "bg-app-primary/10 text-app-primary" },
 ];
 
+export async function loginWithFeedback(
+  login: () => Promise<void>,
+  notify: ReturnType<typeof useToast>["notify"],
+) {
+  try {
+    await login();
+  } catch (reason) {
+    notify("登录失败", errorMessage(reason), "danger");
+    return false;
+  }
+  notify("登录成功");
+  return true;
+}
+
 export function LoginPage() {
   const { session, login } = useAuth();
   const { notify } = useToast();
@@ -53,11 +67,9 @@ export function LoginPage() {
     }
     setLoading(true);
     try {
-      await login(username, password);
-      notify("登录成功");
-      navigate("/overview");
-    } catch (reason) {
-      notify("登录失败", errorMessage(reason), "danger");
+      if (await loginWithFeedback(() => login(username, password), notify)) {
+        navigate("/overview");
+      }
     } finally {
       setLoading(false);
     }

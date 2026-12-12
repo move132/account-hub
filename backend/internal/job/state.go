@@ -44,42 +44,35 @@ func settleItem(ctx context.Context, tx *sql.Tx, jobID, state string, now int64)
 
 // Full aggregation is limited to recovery/cancellation, not every item finish.
 func reconcileJob(ctx context.Context, tx *sql.Tx, id string, now int64) error {
-	var pending, running, succeeded, failed, cancelled, total int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(state='queued'),0),COALESCE(SUM(state='running'),0),
-        COALESCE(SUM(state='succeeded'),0),COALESCE(SUM(state='failed'),0),COALESCE(SUM(state='cancelled'),0)
-        FROM job_items WHERE job_id=?`, id).Scan(&total, &pending, &running, &succeeded, &failed, &cancelled); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET total=?,pending=?,running=?,succeeded=?,failed=?,cancelled=? WHERE id=?`, total, pending, running, succeeded, failed, cancelled, id); err != nil {
+	_, err := tx.ExecContext(ctx, `UPDATE jobs SET (total,pending,running,succeeded,failed,cancelled) = (
+        SELECT COUNT(*),COUNT(*) FILTER (WHERE state='queued'),COUNT(*) FILTER (WHERE state='running'),
+            COUNT(*) FILTER (WHERE state='succeeded'),COUNT(*) FILTER (WHERE state='failed'),COUNT(*) FILTER (WHERE state='cancelled')
+        FROM job_items WHERE job_id=jobs.id
+    ) WHERE id=?`, id)
+	if err != nil {
 		return err
 	}
 	return settleJob(ctx, tx, id, now)
 }
 
 func settleJob(ctx context.Context, tx *sql.Tx, id string, now int64) error {
-	var pending, running, succeeded, failed, cancelled, total int
-	var cancelRequested bool
-	if err := tx.QueryRowContext(ctx, `SELECT total,pending,running,succeeded,failed,cancelled,cancel_requested FROM jobs WHERE id=?`, id).
-		Scan(&total, &pending, &running, &succeeded, &failed, &cancelled, &cancelRequested); err != nil {
+	result, err := tx.ExecContext(ctx, `UPDATE jobs SET
+        state=CASE
+            WHEN running>0 THEN 'running'
+            WHEN pending>0 THEN 'queued'
+            WHEN cancel_requested=1 OR cancelled=total THEN 'cancelled'
+            WHEN succeeded=0 AND failed>0 THEN 'failed'
+            WHEN failed>0 OR cancelled>0 THEN 'partially_succeeded'
+            ELSE 'succeeded' END,
+        completed_at=CASE WHEN pending=0 AND running=0 THEN ? END
+        WHERE id=?`, now, id)
+	if err != nil {
 		return err
 	}
-	state := "queued"
-	var completed any
-	if running > 0 {
-		state = "running"
-	} else if pending == 0 {
-		completed = now
-		switch {
-		case cancelRequested || cancelled == total:
-			state = "cancelled"
-		case succeeded == 0 && failed > 0:
-			state = "failed"
-		case failed > 0 || cancelled > 0:
-			state = "partially_succeeded"
-		default:
-			state = "succeeded"
-		}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return sql.ErrNoRows
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE jobs SET state=?,completed_at=? WHERE id=?`, state, completed, id)
-	return err
+	return nil
 }

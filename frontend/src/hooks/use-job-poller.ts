@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useReducer } from "react";
 import { pollTrackedJob } from "@/features/jobs/job-polling";
 import type { JobView } from "@/features/jobs/types";
 import { errorMessage } from "@/lib/api";
@@ -10,14 +10,15 @@ interface JobTracker {
   completedTitle: string;
 }
 
+export function trackedJobs(current: JobTracker[], action: { add: JobTracker } | { remove: string }) {
+  if ("remove" in action) return current.filter(({ id }) => id !== action.remove);
+  return current.some(({ id }) => id === action.add.id) ? current : [...current, action.add];
+}
+
 export function useTrackedJobs() {
-  const [jobs, setJobs] = useState<JobTracker[]>([]);
-  const trackJob = useCallback((job: JobTracker) => {
-    setJobs((current) => current.some(({ id }) => id === job.id) ? current : [...current, job]);
-  }, []);
-  const clearJob = useCallback((id: string) => {
-    setJobs((current) => current.filter((job) => job.id !== id));
-  }, []);
+  const [jobs, dispatch] = useReducer(trackedJobs, []);
+  const trackJob = useCallback((add: JobTracker) => dispatch({ add }), []);
+  const clearJob = useCallback((remove: string) => dispatch({ remove }), []);
   return { jobs, trackJob, clearJob };
 }
 

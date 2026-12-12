@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"time"
 
+	"account-hub/internal/accountstore"
 	"account-hub/pkg/apperror"
 	"account-hub/pkg/security"
 	"account-hub/pkg/sqlite"
@@ -27,24 +27,12 @@ const tokenColumns = `id, name, email, access_token, session_token, COALESCE(acc
     last_refreshed_at, COALESCE(last_error_code, ''), COALESCE(last_error_message, ''),
     created_at, updated_at, credential_version, refresh_failures`
 
-type scanner interface{ Scan(...any) error }
-
-func scanRecord(row scanner) (Record, error) {
+func scanRecord(row accountstore.Scanner) (Record, error) {
 	var record Record
-	var next, checked, refreshed sql.NullInt64
 	err := row.Scan(&record.ID, &record.Name, &record.Email, &record.AccessToken, &record.SessionToken,
 		&record.AccessExpiresAt, &record.Status, &record.CheckState,
-		&record.Note, &next, &checked, &refreshed, &record.LastErrorCode,
+		&record.Note, &record.NextRefreshAt, &record.LastCheckedAt, &record.LastRefreshedAt, &record.LastErrorCode,
 		&record.LastErrorMessage, &record.CreatedAt, &record.UpdatedAt, &record.CredentialVersion, &record.RefreshFailures)
-	if next.Valid {
-		record.NextRefreshAt = &next.Int64
-	}
-	if checked.Valid {
-		record.LastCheckedAt = &checked.Int64
-	}
-	if refreshed.Valid {
-		record.LastRefreshedAt = &refreshed.Int64
-	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return Record{}, ErrNotFound
 	}
@@ -56,24 +44,7 @@ func (r *Repository) Create(ctx context.Context, input CreateInput) (Record, err
 }
 
 func (r *Repository) CreateWithCommit(ctx context.Context, input CreateInput, after func(context.Context, *sql.Tx, Record) error) (Record, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Record{}, err
-	}
-	defer tx.Rollback()
-	record, err := r.createRecord(ctx, tx, input)
-	if err != nil {
-		return Record{}, err
-	}
-	if after != nil {
-		if err := after(ctx, tx, record); err != nil {
-			return Record{}, err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return Record{}, err
-	}
-	return record, nil
+	return accountstore.CreateWithCommit(ctx, r.db, input, r.createRecord, after)
 }
 
 func (r *Repository) createRecord(ctx context.Context, db sqlite.DBTX, input CreateInput) (Record, error) {
@@ -86,14 +57,10 @@ func (r *Repository) createRecord(ctx context.Context, db sqlite.DBTX, input Cre
 	if status == "" {
 		status = "enabled"
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO tokens
+	return scanRecord(db.QueryRowContext(ctx, `INSERT INTO tokens
         (id, name, email, access_token, session_token, access_expires_at, status, note, created_at, updated_at)
-        VALUES(?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?)`, id, input.Name, input.Email, input.AccessToken,
-		input.SessionToken, input.AccessExpiresAt, status, input.Note, now, now)
-	if err != nil {
-		return Record{}, err
-	}
-	return scanRecord(db.QueryRowContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE id = ?", id))
+        VALUES(?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?) RETURNING `+tokenColumns, id, input.Name, input.Email, input.AccessToken,
+		input.SessionToken, input.AccessExpiresAt, status, input.Note, now, now))
 }
 
 func (r *Repository) Get(ctx context.Context, id string) (Record, error) {
@@ -126,92 +93,12 @@ func (r *Repository) GetByEmail(ctx context.Context, email string) (Record, erro
 }
 
 func (r *Repository) TargetLabels(ctx context.Context, ids []string) (map[string]string, error) {
-	labels := make(map[string]string, len(ids))
-	for start := 0; start < len(ids); start += 400 {
-		batch := ids[start:min(start+400, len(ids))]
-		args := make([]any, len(batch))
-		for i, id := range batch {
-			args[i] = id
-		}
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := r.db.QueryContext(ctx, "SELECT id, CASE WHEN email <> '' THEN email WHEN name <> '' THEN name ELSE id END FROM tokens WHERE id IN ("+placeholders+")", args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var id, label string
-			if err := rows.Scan(&id, &label); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			labels[id] = label
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
-	}
-	return labels, nil
+	return sqlite.StringMap(ctx, r.db,
+		"SELECT id, COALESCE(NULLIF(email,''),NULLIF(name,''),id) FROM tokens WHERE id IN", ids)
 }
 
 func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Record, int, error) {
-	if filter.Page < 1 {
-		filter.Page = 1
-	}
-	if filter.PageSize < 1 || filter.PageSize > 500 {
-		filter.PageSize = 20
-	}
-	where := []string{"1=1"}
-	args := make([]any, 0)
-	if filter.Search != "" {
-		where = append(where, "(name LIKE ? OR email LIKE ? OR note LIKE ?)")
-		search := "%" + filter.Search + "%"
-		args = append(args, search, search, search)
-	}
-	if filter.Status == "enabled" || filter.Status == "disabled" {
-		where = append(where, "status = ?")
-		args = append(args, filter.Status)
-	}
-	switch filter.CheckState {
-	case "unchecked", "valid", "invalid", "error":
-		where = append(where, "check_state = ?")
-		args = append(args, filter.CheckState)
-	}
-	clause := strings.Join(where, " AND ")
-	// Count and page must share a snapshot even if rows change while paging.
-	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer tx.Rollback()
-	var total int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(1) FROM tokens WHERE "+clause, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	sortColumn := map[string]string{"name": "name", "email": "email", "status": "status", "updated_at": "updated_at", "created_at": "created_at"}[filter.Sort]
-	if sortColumn == "" {
-		sortColumn = "created_at"
-	}
-	order := "DESC"
-	if strings.EqualFold(filter.Order, "asc") {
-		order = "ASC"
-	}
-	queryArgs := append(append([]any{}, args...), filter.PageSize, (filter.Page-1)*filter.PageSize)
-	rows, err := tx.QueryContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE "+clause+" ORDER BY "+sortColumn+" "+order+", id "+order+" LIMIT ? OFFSET ?", queryArgs...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	records := make([]Record, 0, filter.PageSize)
-	for rows.Next() {
-		record, err := scanRecord(rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		records = append(records, record)
-	}
-	return records, total, rows.Err()
+	return accountstore.List(ctx, r.db, accountstore.Token, tokenColumns, filter, scanRecord)
 }
 
 const accessTokenLookup = "SELECT access_token FROM tokens WHERE access_token IN"
@@ -226,150 +113,30 @@ func (r *Repository) existingImportTokens(ctx context.Context, access, sessions 
 		return nil, nil, err
 	}
 	defer tx.Rollback()
-	existingAccess, err := existingTokens(ctx, tx, accessTokenLookup, access)
+	existingAccess, err := sqlite.StringSet(ctx, tx, accessTokenLookup, access)
 	if err != nil {
 		return nil, nil, err
 	}
-	existingSessions, err := existingTokens(ctx, tx, "SELECT session_token FROM tokens WHERE session_token <> '' AND session_token IN", sessions)
+	existingSessions, err := sqlite.StringSet(ctx, tx, "SELECT session_token FROM tokens WHERE session_token <> '' AND session_token IN", sessions)
 	return existingAccess, existingSessions, err
 }
 
-func existingTokens(ctx context.Context, db sqlite.DBTX, queryPrefix string, tokens []string) (map[string]struct{}, error) {
-	existing := make(map[string]struct{})
-	for start := 0; start < len(tokens); start += 400 {
-		batch := tokens[start:min(start+400, len(tokens))]
-		args := make([]any, len(batch))
-		for index, token := range batch {
-			args[index] = token
-		}
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := db.QueryContext(ctx, queryPrefix+" ("+placeholders+")", args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var token string
-			if err := rows.Scan(&token); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			existing[token] = struct{}{}
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
-	}
-	return existing, nil
-}
-
 func (r *Repository) AccessTokensByIDs(ctx context.Context, ids []string) (map[string]string, error) {
-	result := make(map[string]string, len(ids))
-	for start := 0; start < len(ids); start += 400 {
-		batch := ids[start:min(start+400, len(ids))]
-		args := make([]any, len(batch))
-		for index, id := range batch {
-			args[index] = id
-		}
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
-		rows, err := r.db.QueryContext(ctx, "SELECT id, access_token FROM tokens WHERE id IN ("+placeholders+")", args...)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var id, token string
-			if err := rows.Scan(&id, &token); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			result[id] = token
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
+	return sqlite.StringMap(ctx, r.db, "SELECT id, access_token FROM tokens WHERE id IN", ids)
 }
 
 func (r *Repository) Update(ctx context.Context, id string, input UpdateInput) (Record, error) {
-	sets := make([]string, 0)
-	args := make([]any, 0)
-	appendValue := func(column string, value any) {
-		sets = append(sets, column+" = ?")
-		args = append(args, value)
-	}
-	if input.Name != nil {
-		appendValue("name", *input.Name)
-	}
-	if input.Email != nil {
-		appendValue("email", *input.Email)
-	}
-	if input.AccessToken != nil {
-		appendValue("access_token", *input.AccessToken)
-	}
-	if input.SessionToken != nil {
-		appendValue("session_token", *input.SessionToken)
-	}
-	if input.AccessExpiresAt != nil {
-		sets = append(sets, "access_expires_at = NULLIF(?, '')")
-		args = append(args, *input.AccessExpiresAt)
-	}
-	if input.Status != nil {
-		appendValue("status", *input.Status)
-	}
-	if input.Note != nil {
-		appendValue("note", *input.Note)
-	}
-	if len(sets) == 0 {
-		return r.Get(ctx, id)
-	}
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return Record{}, err
-	}
-	defer tx.Rollback()
-	current, err := scanRecord(tx.QueryRowContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE id = ?", id))
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return Record{}, ErrNotFound
-		}
-		return Record{}, err
-	}
-	// Older clients omit the version. Metadata-only edits never overwrite a refresh.
-	writesCredentials := input.AccessToken != nil || input.SessionToken != nil || input.AccessExpiresAt != nil
-	if writesCredentials && input.ExpectedCredentialVersion != nil && *input.ExpectedCredentialVersion != current.CredentialVersion {
-		return Record{}, ErrCredentialConflict
-	}
-	credentialsChanged := (input.AccessToken != nil && *input.AccessToken != current.AccessToken) ||
-		(input.SessionToken != nil && *input.SessionToken != current.SessionToken)
-	expiryChanged := input.AccessExpiresAt != nil && *input.AccessExpiresAt != current.AccessExpiresAt
-	if credentialsChanged || expiryChanged {
-		sets = append(sets, "credential_version = credential_version + 1")
-	}
-	if credentialsChanged {
-		sets = append(sets, "refresh_failures = 0", "check_state = 'unchecked'", "last_checked_at = NULL", "last_error_code = NULL", "last_error_message = NULL")
-	}
-	sets = append(sets, "updated_at = ?")
-	args = append(args, time.Now().UTC().UnixMilli(), id, current.CredentialVersion)
-	result, err := tx.ExecContext(ctx, "UPDATE tokens SET "+strings.Join(sets, ", ")+" WHERE id = ? AND credential_version = ?", args...)
-	if err != nil {
-		return Record{}, err
-	}
-	changed, _ := result.RowsAffected()
-	if changed == 0 {
-		return Record{}, ErrCredentialConflict
-	}
-	updated, err := scanRecord(tx.QueryRowContext(ctx, "SELECT "+tokenColumns+" FROM tokens WHERE id = ?", id))
-	if err != nil {
-		return Record{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return Record{}, err
-	}
-	return updated, nil
+	return accountstore.Update(ctx, r.db, accountstore.Token, tokenColumns, id,
+		input.ExpectedCredentialVersion, ErrCredentialConflict, scanRecord, func(old Record, c *accountstore.Changes) int {
+			c.Set("name", input.Name)
+			c.Set("email", input.Email)
+			c.Credential("access_token", input.AccessToken, old.AccessToken)
+			c.Credential("session_token", input.SessionToken, old.SessionToken)
+			c.Expiry("access_expires_at", input.AccessExpiresAt, old.AccessExpiresAt)
+			c.Set("status", input.Status)
+			c.Set("note", input.Note)
+			return old.CredentialVersion
+		})
 }
 
 func (r *Repository) Delete(ctx context.Context, id string) error {
@@ -385,71 +152,16 @@ func (r *Repository) Delete(ctx context.Context, id string) error {
 }
 
 func (r *Repository) Attempts(ctx context.Context, tokenID string, page, pageSize int) ([]Attempt, int, int, error) {
-	if page < 1 {
-		page = 1
-	}
-	if pageSize < 1 || pageSize > 500 {
-		pageSize = 10
-	}
-	// The count and the page must read the same snapshot, otherwise rows inserted
-	// by the scheduler in between shift the offset and skip or repeat history.
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, 0, page, err
-	}
-	defer tx.Rollback()
-	var total int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(1) FROM token_refresh_attempts WHERE token_id = ?", tokenID).Scan(&total); err != nil {
-		return nil, 0, page, err
-	}
-	if totalPages := (total + pageSize - 1) / pageSize; totalPages > 0 && page > totalPages {
-		page = totalPages
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, COALESCE(token_id, ''), target_label, operation, status,
-        COALESCE(error_code, ''), COALESCE(error_message, ''), started_at, completed_at
-        FROM token_refresh_attempts WHERE token_id = ? ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`, tokenID, pageSize, (page-1)*pageSize)
-	if err != nil {
-		return nil, 0, page, err
-	}
-	defer rows.Close()
-	result := make([]Attempt, 0, pageSize)
-	for rows.Next() {
+	return accountstore.Attempts(ctx, r.db, accountstore.Token, tokenID, page, pageSize, func(row accountstore.Scanner) (Attempt, error) {
 		var item Attempt
-		var completed sql.NullInt64
-		if err := rows.Scan(&item.ID, &item.TokenID, &item.TargetLabel, &item.Operation, &item.Status,
-			&item.ErrorCode, &item.ErrorMessage, &item.StartedAt, &completed); err != nil {
-			return nil, 0, page, err
-		}
-		if completed.Valid {
-			item.CompletedAt = &completed.Int64
-		}
-		result = append(result, item)
-	}
-	return result, total, page, rows.Err()
+		err := row.Scan(&item.ID, &item.TokenID, &item.TargetLabel, &item.Operation, &item.Status,
+			&item.ErrorCode, &item.ErrorMessage, &item.StartedAt, &item.CompletedAt)
+		return item, err
+	})
 }
 
 func (r *Repository) DueIDs(ctx context.Context, now int64, limit int) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id FROM tokens WHERE status = 'enabled' AND session_token <> ''
-        AND COALESCE(next_refresh_at, 0) <= ?
-        AND NOT EXISTS (
-            SELECT 1 FROM job_items i JOIN jobs j ON j.id = i.job_id
-            WHERE i.target_id = tokens.id AND j.target_kind = 'token' AND j.action = 'refresh'
-            AND i.state IN ('queued', 'running') AND j.state IN ('queued', 'running')
-        )
-        ORDER BY COALESCE(next_refresh_at, 0), created_at LIMIT ?`, now, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return accountstore.Token.DueIDs(ctx, r.db, now, limit)
 }
 
 func (r *Repository) SetStatus(ctx context.Context, id, status string) error {

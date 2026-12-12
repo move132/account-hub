@@ -3,7 +3,6 @@ package audit
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -110,13 +109,6 @@ func escapeLike(value string) string {
 }
 
 func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Entry, int, error) {
-	page, pageSize := filter.Page, filter.PageSize
-	if page < 1 {
-		page = 1
-	}
-	if pageSize < 1 || pageSize > 500 {
-		pageSize = 20
-	}
 	where := []string{"1=1"}
 	args := make([]any, 0, 10)
 	if search := strings.TrimSpace(filter.Search); search != "" {
@@ -140,26 +132,15 @@ func (r *Repository) List(ctx context.Context, filter ListFilter) ([]Entry, int,
 		where = append(where, "created_at <= ?")
 		args = append(args, *filter.To)
 	}
-	whereClause := strings.Join(where, " AND ")
-	var total int
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM audit_logs WHERE "+whereClause, args...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	queryArgs := append(append(make([]any, 0, len(args)+2), args...), pageSize, (page-1)*pageSize)
-	rows, err := r.db.QueryContext(ctx, `SELECT id, COALESCE(admin_id, ''), action, target_kind,
-        COALESCE(target_id, ''), summary, request_id, remote_addr, created_at, COALESCE(api_key_id, '')
-        FROM audit_logs WHERE `+whereClause+` ORDER BY created_at DESC LIMIT ? OFFSET ?`, queryArgs...)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	entries := make([]Entry, 0, pageSize)
-	for rows.Next() {
-		var entry Entry
-		if err := rows.Scan(&entry.ID, &entry.AdminID, &entry.Action, &entry.TargetKind, &entry.TargetID, &entry.Summary, &entry.RequestID, &entry.RemoteAddr, &entry.CreatedAt, &entry.APIKeyID); err != nil {
-			return nil, 0, fmt.Errorf("scan audit entry: %w", err)
-		}
-		entries = append(entries, entry)
-	}
-	return entries, total, rows.Err()
+	entries, total, _, err := sqlite.ReadPage(ctx, r.db, sqlite.PageQuery{
+		Columns: `id, COALESCE(admin_id, ''), action, target_kind, COALESCE(target_id, ''),
+			summary, request_id, remote_addr, created_at, COALESCE(api_key_id, '')`,
+		From: " FROM audit_logs WHERE " + strings.Join(where, " AND "), Order: "created_at DESC,id DESC",
+		Args: args, Page: filter.Page, Size: filter.PageSize,
+	}, func(row sqlite.Scanner) (Entry, error) {
+		var e Entry
+		err := row.Scan(&e.ID, &e.AdminID, &e.Action, &e.TargetKind, &e.TargetID, &e.Summary, &e.RequestID, &e.RemoteAddr, &e.CreatedAt, &e.APIKeyID)
+		return e, err
+	})
+	return entries, total, err
 }
