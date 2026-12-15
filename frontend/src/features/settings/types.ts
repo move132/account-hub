@@ -38,3 +38,12 @@ export interface CleanupResult {
   dreamina_attempts: number;
   jobs: number;
 }
+
+export interface ProxyTestResult {
+  protocol: string;
+  target_url: string;
+  status_code: number;
+  latency_ms: number;
+  exit_ip?: string;
+  location?: string;
+}

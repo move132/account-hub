@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"account-hub/internal/audit"
 	"account-hub/internal/notify"
 	"account-hub/pkg/apperror"
+	"account-hub/pkg/netconfig"
 	"account-hub/pkg/sqlite"
 )
 
@@ -69,7 +71,33 @@ func (r *Repository) EnsureDefaults(ctx context.Context) error {
 			return fmt.Errorf("clear migrated wecom_notify_url: %w", err)
 		}
 	}
+	if err := r.migrateLegacyProxyURL(ctx, now); err != nil {
+		return fmt.Errorf("migrate proxy_url: %w", err)
+	}
 	_, err = r.Snapshot(ctx)
+	return err
+}
+
+func (r *Repository) migrateLegacyProxyURL(ctx context.Context, now int64) error {
+	raw, _, err := r.settingValue(ctx, "proxy_url")
+	if err != nil || raw == "" {
+		return err
+	}
+	legacy, err := url.Parse(raw)
+	if err != nil || legacy.Host == "" {
+		return nil
+	}
+	// Both legacy transports ignored paths, queries and fragments. Only
+	// replace the stored value if its original endpoint passes validation.
+	endpoint := url.URL{Scheme: legacy.Scheme, User: legacy.User, Host: legacy.Host}
+	normalized := endpoint.String()
+	if normalized == raw {
+		return nil
+	}
+	if _, err := netconfig.ParseProxyURL(normalized); err != nil {
+		return nil
+	}
+	_, err = r.db.ExecContext(ctx, `UPDATE settings SET value = ?, updated_at = ? WHERE key = 'proxy_url'`, normalized, now)
 	return err
 }
 

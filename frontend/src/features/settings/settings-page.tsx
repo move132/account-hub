@@ -3,23 +3,36 @@ import { Button, Card, LoadingPanel, PageHeader } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { createLatestRequest } from "@/lib/latest-request";
 import { useToast } from "@/providers/toast-provider";
-import { fetchSettings, testWeComNotification } from "./api";
+import { fetchSettings, testProxyConnection, testWeComNotification } from "./api";
 import { ApiKeySettings } from "./components/api-key-settings";
 import { HistoryCleanupCard } from "./components/history-cleanup-card";
 import { SettingGroupCard } from "./components/setting-group-card";
 import { createSettingsDraft, prepareSettingsSave } from "./settings-draft";
-import type { ApiKeyView, Setting, SettingGroupKey, SettingValue, WeComNotifyMode } from "./types";
+import type { ApiKeyView, ProxyTestResult, Setting, SettingGroupKey, SettingValue, WeComNotifyMode } from "./types";
 
 const TOP_GROUPS: SettingGroupKey[] = ["token", "dreamina", "network"];
 
+function formatProxyTestSummary(result: ProxyTestResult) {
+  const parts = [result.protocol.toUpperCase(), `${result.latency_ms} ms`];
+  if (result.exit_ip) {
+    parts.push(result.location ? `出口 ${result.exit_ip} (${result.location})` : `出口 ${result.exit_ip}`);
+  } else {
+    parts.push(`HTTP ${result.status_code}`);
+  }
+  return parts.join(" · ");
+}
+
 export function SettingsPage() {
   const [request] = useState(createLatestRequest);
+  const [proxyRequest] = useState(createLatestRequest);
   const [draft, setDraft] = useState(() => createSettingsDraft([]));
   const { items, values } = draft;
   const [apiKeys, setApiKeys] = useState<ApiKeyView[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [testingProxy, setTestingProxy] = useState(false);
+  const [proxyFeedback, setProxyFeedback] = useState<{ proxyUrl: string; ok: boolean; text: string } | null>(null);
   const [testingWeCom, setTestingWeCom] = useState(false);
   const { notify } = useToast();
 
@@ -46,6 +59,8 @@ export function SettingsPage() {
     return request.abort;
   }, [load, request]);
 
+  useEffect(() => proxyRequest.abort, [proxyRequest]);
+
   const { count: dirtyCount, submit } = prepareSettingsSave(draft);
   useEffect(() => {
     if (dirtyCount === 0) return;
@@ -61,6 +76,11 @@ export function SettingsPage() {
   }, [items]);
 
   const change = (key: string, value: SettingValue) => {
+    if (key === "proxy_url") {
+      proxyRequest.abort();
+      setTestingProxy(false);
+      setProxyFeedback(null);
+    }
     setDraft((current) => ({ ...current, values: { ...current.values, [key]: value } }));
   };
 
@@ -75,6 +95,32 @@ export function SettingsPage() {
       },
       (error) => notify("保存失败", errorMessage(error), "danger"),
       () => setSaving(false),
+    );
+  };
+
+  const proxyUrl = String(values.proxy_url ?? "").trim();
+  const canTestProxy = Boolean(proxyUrl) && proxyUrl !== "••••••••";
+  const activeProxyFeedback = proxyFeedback?.proxyUrl === proxyUrl ? proxyFeedback : null;
+
+  const runProxyTest = () => {
+    if (!canTestProxy) {
+      notify("请先填写代理地址", "请输入有效的 HTTP、HTTPS、SOCKS5 或 SOCKS5H 代理地址后再测试", "danger");
+      return;
+    }
+    setTestingProxy(true);
+    return proxyRequest.run(
+      (signal) => testProxyConnection(proxyUrl, signal),
+      (result) => {
+        const summary = formatProxyTestSummary(result);
+        setProxyFeedback({ proxyUrl, ok: true, text: `连接正常 · ${summary}` });
+        notify("代理连接测试成功", summary);
+      },
+      (error) => {
+        const message = errorMessage(error);
+        setProxyFeedback({ proxyUrl, ok: false, text: `测试失败：${message}` });
+        notify("代理连接测试失败", message, "danger");
+      },
+      () => setTestingProxy(false),
     );
   };
 
@@ -146,6 +192,31 @@ export function SettingsPage() {
             items={grouped[group]}
             values={values}
             onChange={change}
+            footer={
+              group === "network" ? (
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <p
+                    className={
+                      activeProxyFeedback
+                        ? activeProxyFeedback.ok
+                          ? "min-w-0 break-words text-xs text-app-success"
+                          : "min-w-0 break-words text-xs text-app-danger"
+                        : "text-xs text-app-subtle"
+                    }
+                  >
+                    {activeProxyFeedback ? activeProxyFeedback.text : "使用当前输入框中的代理地址测试连通性"}
+                  </p>
+                  <Button
+                    size="sm"
+                    className="shrink-0"
+                    disabled={testingProxy || !canTestProxy}
+                    onClick={() => void runProxyTest()}
+                  >
+                    {testingProxy ? "测试中…" : "测试代理"}
+                  </Button>
+                </div>
+              ) : undefined
+            }
           />
         ))}
         <HistoryCleanupCard />

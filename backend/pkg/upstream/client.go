@@ -2,6 +2,7 @@ package upstream
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -294,24 +295,43 @@ func (c *Client) CloseIdleConnections() {
 	}
 }
 
+type proxyDialer interface {
+	xproxy.Dialer
+	xproxy.ContextDialer
+}
+
 func newStandardTransport(enabled bool, raw string) (*http.Transport, error) {
+	return newStandardTransportWithDialer(enabled, raw, nil)
+}
+
+func newStandardTransportWithDialer(enabled bool, raw string, forward proxyDialer) (*http.Transport, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = nil
+	if forward == nil {
+		forward = &net.Dialer{Timeout: 10 * time.Second}
+	} else {
+		transport.DialContext = forward.DialContext
+	}
 	if enabled {
-		parsed, err := url.Parse(raw)
+		parsed, err := netconfig.ParseProxyURL(raw)
 		if err != nil {
 			return nil, fmt.Errorf("parse proxy URL: %w", err)
 		}
-		switch strings.ToLower(parsed.Scheme) {
+		switch parsed.Scheme {
 		case "http", "https":
 			transport.Proxy = http.ProxyURL(parsed)
-		case "socks5":
+			if parsed.Scheme == "https" {
+				transport.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					return dialHTTPSProxy(ctx, transport, network, addr)
+				}
+			}
+		case "socks5", "socks5h":
 			var auth *xproxy.Auth
 			if parsed.User != nil {
 				password, _ := parsed.User.Password()
 				auth = &xproxy.Auth{User: parsed.User.Username(), Password: password}
 			}
-			dialer, err := xproxy.SOCKS5("tcp", parsed.Host, auth, &net.Dialer{Timeout: 10 * time.Second})
+			dialer, err := xproxy.SOCKS5("tcp", parsed.Host, auth, forward)
 			if err != nil {
 				return nil, fmt.Errorf("create SOCKS5 proxy: %w", err)
 			}
@@ -325,6 +345,36 @@ func newStandardTransport(enabled bool, raw string) (*http.Transport, error) {
 		}
 	}
 	return transport, nil
+}
+
+// net/http sends CONNECT in HTTP/1.1. Limit ALPN on the proxy hop only so
+// the target can still negotiate HTTP/2 inside the tunnel.
+func dialHTTPSProxy(ctx context.Context, transport *http.Transport, network, addr string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := transport.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	cfg := transport.TLSClientConfig.Clone()
+	if cfg == nil {
+		cfg = &tls.Config{}
+	}
+	cfg.ServerName = host
+	cfg.NextProtos = []string{"http/1.1"}
+	if timeout := transport.TLSHandshakeTimeout; timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	proxyConn := tls.Client(conn, cfg)
+	if err := proxyConn.HandshakeContext(ctx); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return proxyConn, nil
 }
 
 func classifyNetworkError(err error) error {

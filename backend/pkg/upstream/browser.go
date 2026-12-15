@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"account-hub/pkg/netconfig"
+
 	fhttp "github.com/bogdanfinn/fhttp"
 	tlsclient "github.com/bogdanfinn/tls-client"
 	"github.com/bogdanfinn/tls-client/profiles"
@@ -27,8 +29,12 @@ func newBrowserTransport(timeout time.Duration, proxyURL string) (*browserTransp
 		tlsclient.WithNotFollowRedirects(),
 		tlsclient.WithTimeoutMilliseconds(int(timeout.Milliseconds())),
 	}
-	if proxyURL != "" {
-		options = append(options, tlsclient.WithProxyUrl(proxyURL))
+	if strings.TrimSpace(proxyURL) != "" {
+		parsed, err := netconfig.ParseProxyURL(proxyURL)
+		if err != nil {
+			return nil, &Error{Code: NetworkError, Message: err.Error(), Cause: err}
+		}
+		options = append(options, tlsclient.WithProxyUrl(parsed.String()))
 	}
 	client, err := tlsclient.NewHttpClient(tlsclient.NewNoopLogger(), options...)
 	if err != nil {

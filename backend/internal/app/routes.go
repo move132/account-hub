@@ -114,6 +114,7 @@ func (h routeHandlers) registerManagementRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/settings", h.auth.Require(http.HandlerFunc(h.settings.Get)))
 	mux.Handle("POST /api/v1/settings", h.auth.RequireMutation(http.HandlerFunc(h.settings.Patch)))
 	mux.Handle("POST /api/v1/settings/wecom-test", h.auth.RequireMutation(http.HandlerFunc(h.settings.TestWeCom)))
+	mux.Handle("POST /api/v1/settings/proxy-test", h.auth.RequireMutation(http.HandlerFunc(h.settings.TestProxy)))
 	mux.Handle("POST /api/v1/history-log-cleanups", h.auth.RequireMutation(http.HandlerFunc(h.settings.CleanupHistory)))
 	mux.Handle("GET /api/v1/audit-logs", h.auth.Require(http.HandlerFunc(h.audit.List)))
 	mux.Handle("GET /api/v1/runtime-logs/stream", h.auth.Require(http.HandlerFunc(h.runtimeLogs.Stream)))

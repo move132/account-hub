@@ -3,11 +3,11 @@ package settings
 import (
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"account-hub/internal/notify"
 	"account-hub/pkg/apperror"
+	"account-hub/pkg/netconfig"
 )
 
 func normalize(definition Definition, value any) (any, error) {
@@ -43,8 +43,18 @@ func normalize(definition Definition, value any) (any, error) {
 		if len(text) > 2048 {
 			return nil, errors.New("长度不能超过 2048")
 		}
-		if definition.Key == "proxy_url" && text == "••••••••" {
-			return nil, errors.New("代理遮罩值不能作为新地址保存")
+		if definition.Key == "proxy_url" {
+			text = strings.TrimSpace(text)
+			if text == "••••••••" {
+				return nil, errors.New("代理遮罩值不能作为新地址保存")
+			}
+			if text != "" {
+				parsed, err := netconfig.ParseProxyURL(text)
+				if err != nil {
+					return nil, err
+				}
+				text = parsed.String()
+			}
 		}
 		if definition.Key == "wecom_notify_mode" {
 			mode, err := notify.ParseWeComMode(text)
@@ -73,16 +83,11 @@ func normalize(definition Definition, value any) (any, error) {
 }
 
 func validateProxyURL(raw string) error {
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" {
+	if strings.TrimSpace(raw) == "" {
 		return errors.New("启用代理时必须提供有效代理地址")
 	}
-	switch parsed.Scheme {
-	case "http", "https", "socks5":
-		return nil
-	default:
-		return errors.New("代理地址只支持 http、https 或 socks5")
-	}
+	_, err := netconfig.ParseProxyURL(raw)
+	return err
 }
 
 func ValidateWeComConfig(mode notify.WeComMode, rawURL, chatID string) error {
@@ -108,7 +113,9 @@ func applyUpdates(current, updates map[string]any) (Change, error) {
 		current[key] = normalized
 		change.Keys[key] = true
 	}
-	if enabled, _ := current["proxy_enabled"].(bool); enabled {
+	_, proxyEnabledSubmitted := updates["proxy_enabled"]
+	_, proxyURLSubmitted := updates["proxy_url"]
+	if enabled, _ := current["proxy_enabled"].(bool); enabled && (proxyEnabledSubmitted || proxyURLSubmitted) {
 		proxyURL, _ := current["proxy_url"].(string)
 		if err := validateProxyURL(proxyURL); err != nil {
 			return Change{}, apperror.Wrap(apperror.Validation, err.Error(), err)

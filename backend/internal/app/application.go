@@ -125,8 +125,12 @@ func New(ctx context.Context, config Config, logger *slog.Logger) (*Application,
 			return snapshot.Dreamina.Enabled, snapshot.Dreamina.BatchSize, err
 		}},
 	)
+	proxyProber := upstream.NewProxyProber(10*time.Second, logger.With("component", "proxy_probe"))
 	settingService := settings.NewService(settingRepository, refreshScheduleEffect(tokenRepository, dreaminaRepository)).WithAudit(auditRepository)
-	settingHandler := settings.NewHandler(settingService, settings.NewMaintenance(db).WithAudit(auditRepository)).WithAPIKeys(apiKeyService).WithWeComTester(wecomNotifier, auditRepository)
+	settingHandler := settings.NewHandler(settingService, settings.NewMaintenance(db).WithAudit(auditRepository)).
+		WithAPIKeys(apiKeyService).
+		WithWeComTester(wecomNotifier, auditRepository).
+		WithProxyTester(proxyProber, auditRepository)
 	auditHandler := audit.NewHandler(auditRepository)
 	runtimeLogHandler := runtimelog.NewHandler(runtimeLogs, authRepository)
 	idempotencyStore := idempotency.NewStore(db)

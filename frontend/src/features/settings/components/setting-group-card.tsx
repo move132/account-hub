@@ -10,7 +10,10 @@ const groupMeta: Record<SettingGroupKey, { title: string; description: string }>
 };
 
 const textFieldMeta: Record<string, { placeholder: string; hint?: string }> = {
-  proxy_url: { placeholder: "http://127.0.0.1:7890", hint: "支持 HTTP、HTTPS 和 SOCKS5" },
+  proxy_url: {
+    placeholder: "http://127.0.0.1:7890 或 socks5://127.0.0.1:1080",
+    hint: "支持 HTTP、HTTPS、SOCKS5 和 SOCKS5H",
+  },
   wecom_webhook_url: {
     placeholder: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
     hint: "填写企业微信群机器人 Webhook 地址",

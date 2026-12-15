@@ -1,5 +1,13 @@
 import { api, jsonBody } from "@/lib/api";
-import type { ApiKeySecret, ApiKeyView, CleanupResult, Setting, SettingValue, WeComNotifyMode } from "./types";
+import type {
+  ApiKeySecret,
+  ApiKeyView,
+  CleanupResult,
+  ProxyTestResult,
+  Setting,
+  SettingValue,
+  WeComNotifyMode,
+} from "./types";
 
 const SETTINGS_PATH = "/api/v1/settings";
 
@@ -38,4 +46,13 @@ export function testWeComNotification(payload: { mode: WeComNotifyMode; url: str
     method: "POST",
     ...jsonBody(payload),
   });
+}
+
+export async function testProxyConnection(proxyUrl: string, signal?: AbortSignal) {
+  const data = await api<{ result: ProxyTestResult }>("/api/v1/settings/proxy-test", {
+    method: "POST",
+    signal,
+    ...jsonBody({ proxy_url: proxyUrl }),
+  });
+  return data.result;
 }

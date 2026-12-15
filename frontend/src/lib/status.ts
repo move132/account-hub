@@ -78,6 +78,7 @@ const auditActionLabels: Record<string, string> = {
   job_batch_delete: "批量删除任务",
   history_cleanup: "清理历史日志",
   settings_update: "更新系统设置",
+  proxy_test: "测试网络代理",
   wecom_notify_test: "发送企业微信测试通知",
   api_key_create: "新增 API Key",
   api_key_copy: "复制 API Key",
@@ -146,7 +147,14 @@ function auditActionTargetKind(action: string): string {
   if (action.startsWith("token_")) return "token";
   if (action.startsWith("dreamina_")) return "dreamina";
   if (action.startsWith("api_key_")) return "api_key";
-  if (action === "history_cleanup" || action === "settings_update" || action === "wecom_notify_test") return "settings";
+  if (
+    action === "history_cleanup" ||
+    action === "settings_update" ||
+    action === "proxy_test" ||
+    action === "wecom_notify_test"
+  ) {
+    return "settings";
+  }
   return "auth";
 }
 

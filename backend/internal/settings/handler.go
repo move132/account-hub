@@ -11,6 +11,8 @@ import (
 	"account-hub/internal/auth"
 	"account-hub/internal/notify"
 	"account-hub/pkg/httpserver"
+	"account-hub/pkg/netconfig"
+	"account-hub/pkg/upstream"
 )
 
 type Store interface {
@@ -32,6 +34,10 @@ type WeComTester interface {
 	SendTest(ctx context.Context, mode notify.WeComMode, endpoint, chatID string) error
 }
 
+type ProxyTester interface {
+	TestProxy(ctx context.Context, proxyURL string) (upstream.ProxyProbeResult, error)
+}
+
 type apiKeyAction struct {
 	Action string `json:"action"`
 	Name   string `json:"name,omitempty"`
@@ -43,6 +49,7 @@ type Handler struct {
 	maintenance HistoryCleaner
 	apiKeys     APIKeyManager
 	wecom       WeComTester
+	proxy       ProxyTester
 	audit       *audit.Repository
 }
 
@@ -58,6 +65,14 @@ func (h *Handler) WithAPIKeys(manager APIKeyManager) *Handler {
 func (h *Handler) WithWeComTester(tester WeComTester, auditRepo *audit.Repository) *Handler {
 	h.wecom = tester
 	h.audit = auditRepo
+	return h
+}
+
+func (h *Handler) WithProxyTester(tester ProxyTester, auditRepo *audit.Repository) *Handler {
+	h.proxy = tester
+	if auditRepo != nil {
+		h.audit = auditRepo
+	}
 	return h
 }
 
@@ -192,4 +207,36 @@ func (h *Handler) TestWeCom(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	httpserver.Write(w, http.StatusOK, map[string]any{"sent": true}, "测试通知发送成功")
+}
+
+func (h *Handler) TestProxy(w http.ResponseWriter, r *http.Request) {
+	if h.proxy == nil {
+		httpserver.Error(w, r, http.StatusServiceUnavailable, "PROXY_TEST_UNAVAILABLE", "代理测试服务暂不可用", nil)
+		return
+	}
+	var body struct {
+		ProxyURL string `json:"proxy_url"`
+	}
+	if !httpserver.DecodeJSON(w, r, &body) {
+		return
+	}
+	parsed, err := netconfig.ParseProxyURL(body.ProxyURL)
+	if err != nil {
+		httpserver.Error(w, r, http.StatusBadRequest, "INVALID_PROXY_CONFIG", err.Error(), nil)
+		return
+	}
+	result, err := h.proxy.TestProxy(r.Context(), parsed.String())
+	if err != nil {
+		httpserver.Error(w, r, http.StatusBadGateway, "PROXY_TEST_FAILED", err.Error(), nil)
+		return
+	}
+	if h.audit != nil {
+		session, _ := auth.SessionFromContext(r.Context())
+		_ = h.audit.Log(r.Context(), audit.Entry{
+			AdminID: session.AdminID, Action: "proxy_test", TargetKind: "settings",
+			Summary:   "测试网络代理 (" + netconfig.SafeProxyURL(parsed) + ")",
+			RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr,
+		})
+	}
+	httpserver.Write(w, http.StatusOK, map[string]any{"result": result}, "代理连接测试成功")
 }
