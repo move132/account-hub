@@ -100,18 +100,20 @@ export function TokenStoragePanel({ tokenId, onPreviewChange }: { tokenId: strin
   const previewFile = previewIndex >= 0 ? files[previewIndex] : null;
 
   return (
-    <section aria-label="账号存储空间" className="grid min-w-0 grid-cols-1 gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h3 className="font-medium">存储用量</h3><p className="mt-1 text-xs text-app-subtle">{imageCount !== undefined ? `${imageCount} 张图片 · ` : ""}已加载 {files.length} 个图片文件</p></div>
-        <Button size="sm" disabled={loading || deleting || usageLoading} onClick={refresh}><RefreshCw aria-hidden="true" className="size-3.5" />刷新</Button>
-      </div>
-      {usage ? (
-        <Card className="grid gap-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>已使用 <strong>{formatBytes(usage.used_bytes)}</strong> / {formatBytes(usage.allowed_bytes)}</span><Badge tone={usage.is_over_limit ? "danger" : "neutral"}>{usage.is_over_limit ? "已超出容量" : `剩余 ${formatBytes(usage.remaining_bytes)}`}</Badge></div>
-          <Progress value={usagePercentage(usage)} label="存储空间使用量" />
-        </Card>
-      ) : usageLoading ? <Spinner label="加载存储用量" /> : null}
-      {usageError ? <p role="alert" className="break-words text-sm text-app-danger">用量加载失败：{usageError}</p> : null}
+    <section aria-label="账号存储空间" className="grid min-w-0 grid-cols-1 gap-3">
+      <Card className="grid gap-2 px-3 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"><h3 className="font-medium">存储用量</h3><p className="text-xs text-app-subtle">共 {imageCount ?? (usageLoading ? "…" : "0")} 张图片 · 已加载 {files.length} 张</p></div>
+          <Button size="sm" disabled={loading || deleting || usageLoading} onClick={refresh}><RefreshCw aria-hidden="true" className="size-3.5" />刷新</Button>
+        </div>
+        {usage ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>已使用 <strong>{formatBytes(usage.used_bytes)}</strong> / {formatBytes(usage.allowed_bytes)}</span><Badge tone={usage.is_over_limit ? "danger" : "neutral"}>{usage.is_over_limit ? "已超出容量" : `剩余 ${formatBytes(usage.remaining_bytes)}`}</Badge></div>
+            <Progress value={usagePercentage(usage)} label="存储空间使用量" />
+          </>
+        ) : usageLoading ? <Spinner label="加载存储用量" /> : null}
+        {usageError ? <p role="alert" className="break-words text-sm text-app-danger">用量加载失败：{usageError}</p> : null}
+      </Card>
       <Card className="min-w-0 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-app-border p-3">
           <span className="text-xs text-app-subtle">已选 {selected.size} 项{selected.size > 100 ? "，单次最多删除 100 张" : ""}</span>
