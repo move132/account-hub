@@ -105,16 +105,19 @@ export function ProviderSummary({ provider, summary }: { provider: Provider; sum
               )}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className={cn("truncate text-sm", metric.key === "valid" ? "text-app-success" : "text-app-subtle")}>
-                  {metric.label}
-                </span>
+                <span className="truncate text-sm text-app-subtle">{metric.label}</span>
                 <MetricIcon
                   aria-hidden="true"
                   className="size-4 shrink-0 text-app-subtle/80 transition-colors group-hover:text-app-foreground"
                   strokeWidth={1.6}
                 />
               </div>
-              <strong className="mt-3 block truncate text-[28px] font-semibold leading-8 tracking-tight tabular-nums text-app-foreground">
+              <strong
+                className={cn(
+                  "mt-3 block truncate text-[28px] font-semibold leading-8 tracking-tight tabular-nums",
+                  metric.key === "valid" ? "text-app-success" : "text-app-foreground",
+                )}
+              >
                 {metric.value}
               </strong>
               <p className="mt-2.5 truncate text-xs text-app-subtle">{metric.subtext}</p>
