@@ -11,8 +11,8 @@ const rangeTextMap: Record<JobStatsRange, string> = {
 
 const actions = [
   { key: "import", label: "导入", color: "--info", className: "bg-app-info" },
-  { key: "check", label: "检查", color: "--success", className: "bg-app-success" },
-  { key: "refresh", label: "刷新", color: "--warning", className: "bg-app-warning" },
+  { key: "check", label: "检查", color: "--warning", className: "bg-app-warning" },
+  { key: "refresh", label: "刷新", color: "--success", className: "bg-app-success" },
   { key: "enable", label: "启用", color: "--accent", className: "bg-app-accent" },
   { key: "disable", label: "禁用", color: "--muted-foreground", className: "bg-app-subtle" },
   { key: "delete", label: "删除", color: "--danger", className: "bg-app-danger" },
