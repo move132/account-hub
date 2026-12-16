@@ -22,6 +22,7 @@
   --danger: #dc3e42;
   --accent: #7c3aed;
   --ring: #18b887;
+  --gradient-flow: linear-gradient(90deg, #0a9f74 0%, #0a9f74 18%, #eab308 40%, #f97316 50%, #eab308 60%, #0a9f74 82%, #0a9f74 100%);
   color-scheme: light;
 }
 
@@ -45,6 +46,7 @@
   --danger: #ff676d;
   --accent: #a78bfa;
   --ring: #20d9a1;
+  --gradient-flow: linear-gradient(90deg, #20d9a1 0%, #20d9a1 18%, #facc15 40%, #fb923c 50%, #facc15 60%, #20d9a1 82%, #20d9a1 100%);
   color-scheme: dark;
 }
 
@@ -98,6 +100,20 @@ button, input, textarea { font: inherit; touch-action: manipulation; }
 :where(a, button, input, textarea, select, [role="button"]):focus-visible {
   outline: 1px solid var(--muted-foreground);
   outline-offset: -1px;
+}
+
+@keyframes text-gradient-flow {
+  from { background-position: 0% 50%; }
+  to { background-position: 100% 50%; }
+}
+
+.text-gradient-flow {
+  background-image: var(--gradient-flow);
+  background-size: 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: text-gradient-flow 4.5s linear infinite;
 }
 
 @keyframes toast-enter {
