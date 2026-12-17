@@ -109,7 +109,7 @@ export function LoginPage() {
           </p>
           <h1 id="login-headline" className="text-[34px] font-semibold leading-[1.25] tracking-[-1px] sm:text-[39px] lg:text-[clamp(42px,4.6vw,62px)] lg:tracking-[-2.2px]">
             连接账号，<br className="sm:hidden lg:block" />
-            <span className="text-app-primary">掌控全局。</span>
+            <span className="text-gradient-flow motion-reduce:animate-none">掌控全局。</span>
           </h1>
           <p className="mt-4 hidden text-[12px] leading-[1.9] text-app-subtle sm:block lg:mt-[22px] lg:text-[14px]">
             GPT账号、即梦账号与自动化任务，<br className="hidden lg:block" />
@@ -138,7 +138,7 @@ export function LoginPage() {
             {accountConnections.map(({ title, caption, icon: Icon, position, tone }) => (
               <div
                 key={title}
-                className={`absolute flex items-center gap-2 rounded-xl border border-app-border bg-app-surface/95 p-2.5 shadow-lg shadow-black/5 xl:gap-[11px] xl:px-[15px] xl:py-3 ${position}`}
+                className={`absolute flex items-center gap-2 rounded-xl border border-app-border bg-app-surface/30 p-2.5 shadow-lg shadow-black/5 xl:gap-[11px] xl:px-[15px] xl:py-3 ${position}`}
               >
                 <span className={`grid size-[30px] place-items-center rounded-lg xl:size-[34px] ${tone}`}>
                   <Icon className="size-[17px]" strokeWidth={1.7} />
