@@ -46,6 +46,14 @@ func (s *ContentService) credential(ctx context.Context, id string) (string, err
 	return record.AccessToken, nil
 }
 
+func (s *ContentService) TargetLabel(ctx context.Context, id string) string {
+	record, err := s.accounts.Get(ctx, id)
+	if err != nil {
+		return ""
+	}
+	return label(record)
+}
+
 func (s *ContentService) Storage(ctx context.Context, id string) (StorageUsage, error) {
 	credential, err := s.credential(ctx, id)
 	if err != nil {

@@ -51,9 +51,9 @@ func (h *Handler) Create(targetKind string) http.HandlerFunc {
 		}
 		session, _ := auth.SessionFromContext(r.Context())
 		hash := RequestHash(body)
+		var targets []Target
 		job, replay, err := h.manager.Replay(r.Context(), session.AdminID, r.URL.Path, r.Header.Get("Idempotency-Key"), hash)
 		if err == nil && !replay {
-			var targets []Target
 			targets, err = h.targets(r.Context(), targetKind, body.IDs)
 			if err != nil {
 				if errors.Is(err, sql.ErrNoRows) || apperror.KindOf(err) == apperror.NotFound {
@@ -80,9 +80,19 @@ func (h *Handler) Create(targetKind string) http.HandlerFunc {
 			}
 			return
 		}
-		if !replay {
-			_ = h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: targetKind + "_batch_" + body.Action,
-				TargetKind: "job", TargetID: job.ID, Summary: "创建批量任务", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
+		if !replay && h.audit != nil {
+			auditedTargets := batchAuditTargets(job.Items, targets)
+			_ = h.audit.Log(r.Context(), audit.Entry{
+				AdminID:     session.AdminID,
+				Action:      targetKind + "_batch_" + body.Action,
+				TargetKind:  "job",
+				TargetID:    job.ID,
+				TargetLabel: batchAuditTargetLabel(auditedTargets),
+				Summary:     batchAuditSummary(targetKind, body.Action, auditedTargets),
+				Details:     audit.MarshalDetails(batchAuditDetails(job.ID, targetKind, body.Action, auditedTargets)),
+				RequestID:   httpserver.RequestID(r.Context()),
+				RemoteAddr:  r.RemoteAddr,
+			})
 		}
 		message := "任务已创建"
 		if replay {

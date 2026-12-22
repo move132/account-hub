@@ -51,7 +51,7 @@ func (r *Repository) Create(ctx context.Context, item View, hash string) error {
         VALUES(?,?,?,?,NULLIF(?,''),?)`, item.ID, item.Name, hash, item.KeyMasked, entry.AdminID, item.CreatedAt); err != nil {
 		return err
 	}
-	if err := r.log(ctx, tx, entry, "api_key_create", item.ID, "新增 API Key："+item.Name); err != nil {
+	if err := r.log(ctx, tx, entry, "api_key_create", item.ID, item.Name, "新增 API Key："+item.Name); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -76,7 +76,7 @@ func (r *Repository) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	entry, _ := audit.EntryFromContext(ctx)
-	if err := r.log(ctx, tx, entry, "api_key_delete", id, "删除 API Key："+name); err != nil {
+	if err := r.log(ctx, tx, entry, "api_key_delete", id, name, "删除 API Key："+name); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -91,10 +91,10 @@ func (r *Repository) UseActive(ctx context.Context, hash string) (string, error)
 	return id, err
 }
 
-func (r *Repository) log(ctx context.Context, tx *sql.Tx, entry audit.Entry, action, id, summary string) error {
+func (r *Repository) log(ctx context.Context, tx *sql.Tx, entry audit.Entry, action, id, label, summary string) error {
 	if r.audit == nil {
 		return nil
 	}
-	entry.Action, entry.TargetKind, entry.TargetID, entry.Summary = action, "api_key", id, summary
+	entry.Action, entry.TargetKind, entry.TargetID, entry.TargetLabel, entry.Summary = action, "api_key", id, label, summary
 	return r.audit.LogTx(ctx, tx, entry)
 }

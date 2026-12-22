@@ -1,0 +1,2 @@
+ALTER TABLE audit_logs ADD COLUMN target_label TEXT NOT NULL DEFAULT '';
+ALTER TABLE audit_logs ADD COLUMN details_json TEXT NOT NULL DEFAULT '';

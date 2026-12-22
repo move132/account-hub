@@ -65,7 +65,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		handleError(w, r, err, "创建 GPT账号失败")
 		return
 	}
-	h.log(r, "token_create", item.ID, "创建 GPT账号")
+	h.logDetail(r, "token_create", item.ID, tokenAuditLabel(item), tokenAuditSummary("创建 GPT账号", item), tokenAuditDetails(item, nil))
 	httpserver.Write(w, http.StatusCreated, map[string]any{"token": item}, "创建成功")
 }
 
@@ -124,7 +124,7 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		handleError(w, r, err, "更新 GPT账号失败")
 		return
 	}
-	h.log(r, "token_update", item.ID, "更新 GPT账号")
+	h.logDetail(r, "token_update", item.ID, tokenAuditLabel(item), tokenAuditSummary("更新 GPT账号", item), tokenAuditDetails(item, map[string]any{"updated_fields": updatedTokenFields(input)}))
 	httpserver.Write(w, http.StatusOK, map[string]any{"token": UpdateView{
 		ID:              item.ID,
 		Name:            item.Name,
@@ -139,11 +139,12 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := h.service.Delete(r.Context(), id); err != nil {
+	deleted, err := h.service.DeleteReturning(r.Context(), id)
+	if err != nil {
 		handleError(w, r, err, "删除 GPT账号失败")
 		return
 	}
-	h.log(r, "token_delete", id, "删除 GPT账号")
+	h.logDetail(r, "token_delete", deleted.ID, tokenAuditLabel(deleted), tokenAuditSummary("删除 GPT账号", deleted), tokenAuditDetails(deleted, nil))
 	httpserver.Write(w, http.StatusOK, nil, "删除成功")
 }
 
@@ -160,12 +161,13 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 	h.recordJob(r, "check", item, startedAt, err)
 	if err != nil {
 		if item.ID != "" {
-			h.log(r, "token_check", id, fmt.Sprintf("检查 GPT账号失败（%s）", ErrorCode(err)))
+			h.logDetail(r, "token_check", id, tokenAuditLabel(item), fmt.Sprintf("%s（%s）", tokenAuditSummary("检查 GPT账号失败", item), ErrorCode(err)),
+				tokenAuditDetails(item, map[string]any{"error_code": ErrorCode(err), "error_message": err.Error()}))
 		}
 		handleUpstreamError(w, r, err, "检查失败")
 		return
 	}
-	h.log(r, "token_check", id, "检查 GPT账号")
+	h.logDetail(r, "token_check", id, tokenAuditLabel(item), tokenAuditSummary("检查 GPT账号", item), tokenAuditDetails(item, nil))
 	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "检查成功")
 }
 
@@ -184,14 +186,16 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		var refreshErr *refreshError
 		switch {
 		case errors.As(err, &refreshErr) && refreshErr.credentialsPersisted:
-			h.log(r, "token_refresh", id, fmt.Sprintf("刷新 GPT账号（已保存新凭据，但资料校验失败：%s）", ErrorCode(err)))
+			h.logDetail(r, "token_refresh", id, tokenAuditLabel(item), fmt.Sprintf("%s（已保存新凭据，但资料校验失败：%s）", tokenAuditSummary("刷新 GPT账号", item), ErrorCode(err)),
+				tokenAuditDetails(item, map[string]any{"error_code": ErrorCode(err), "error_message": err.Error(), "credentials_persisted": true}))
 		case item.ID != "":
-			h.log(r, "token_refresh", id, fmt.Sprintf("刷新 GPT账号失败（%s）", ErrorCode(err)))
+			h.logDetail(r, "token_refresh", id, tokenAuditLabel(item), fmt.Sprintf("%s（%s）", tokenAuditSummary("刷新 GPT账号失败", item), ErrorCode(err)),
+				tokenAuditDetails(item, map[string]any{"error_code": ErrorCode(err), "error_message": err.Error()}))
 		}
 		handleUpstreamError(w, r, err, "刷新失败")
 		return
 	}
-	h.log(r, "token_refresh", id, "刷新 GPT账号")
+	h.logDetail(r, "token_refresh", id, tokenAuditLabel(item), tokenAuditSummary("刷新 GPT账号", item), tokenAuditDetails(item, nil))
 	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "刷新成功")
 }
 
@@ -252,6 +256,7 @@ func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 		httpserver.Error(w, r, http.StatusNotFound, "TOKEN_NOT_FOUND", "部分选中的 GPT账号已不存在，请刷新后重试", nil)
 		return
 	}
+	labelsByID, _ := h.service.TargetLabels(r.Context(), ids)
 	content := []byte(strings.Join(tokens, "\r\n"))
 	filename := fmt.Sprintf("access_tokens_%s.txt", time.Now().Format("20060102_150405"))
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -260,7 +265,25 @@ func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(content)
-	h.log(r, "token_export", "", fmt.Sprintf("导出 %d 个选中 GPT账号的 Access Token", len(tokens)))
+	const maxExportAuditTargets = 200
+	limit := min(len(ids), maxExportAuditTargets)
+	targets := make([]map[string]string, 0, limit)
+	for i := 0; i < limit; i++ {
+		label := labelsByID[ids[i]]
+		if label == "" {
+			label = ids[i]
+		}
+		targets = append(targets, map[string]string{"id": ids[i], "label": label})
+	}
+	targetLabel := ""
+	if len(targets) == 1 {
+		targetLabel = targets[0]["label"]
+	} else if len(targets) > 1 {
+		targetLabel = fmt.Sprintf("%s 等 %d 个", targets[0]["label"], len(ids))
+	}
+	h.logDetail(r, "token_export", "", targetLabel, fmt.Sprintf("导出 %d 个选中 GPT账号的 Access Token", len(tokens)), map[string]any{
+		"total": len(ids), "targets": targets, "truncated": len(ids) > maxExportAuditTargets,
+	})
 }
 
 func handleError(w http.ResponseWriter, r *http.Request, err error, message string) {
@@ -311,18 +334,7 @@ func handleUpstreamError(w http.ResponseWriter, r *http.Request, err error, mess
 }
 
 func (h *Handler) log(r *http.Request, action, targetID, summary string) {
-	if h.audit == nil {
-		return
-	}
-	session, _ := auth.SessionFromContext(r.Context())
-	if session.AdminID == "" {
-		if caller, ok := principal.FromContext(r.Context()); ok && caller.Kind == principal.APIKey && caller.ID != "" {
-			summary = fmt.Sprintf("%s（API Key: %s）", summary, caller.ID)
-		}
-	}
-	if err := h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: action, TargetKind: "token", TargetID: targetID, Summary: summary, RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr}); err != nil {
-		httpserver.Logger(r.Context()).Error("record account audit", "action", action, "target_id", targetID, "error", err)
-	}
+	h.logDetail(r, action, targetID, "", summary, nil)
 }
 
 func (h *Handler) beginJob(ctx context.Context, action, targetID string) (func(), error) {

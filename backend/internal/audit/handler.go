@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,6 +12,19 @@ import (
 type Handler struct{ repository *Repository }
 
 func NewHandler(repository *Repository) *Handler { return &Handler{repository: repository} }
+
+func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
+	entry, err := h.repository.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			httpserver.Error(w, r, http.StatusNotFound, "AUDIT_NOT_FOUND", "审计日志不存在", nil)
+			return
+		}
+		httpserver.Error(w, r, http.StatusInternalServerError, "AUDIT_GET_FAILED", "查询审计日志详情失败", nil)
+		return
+	}
+	httpserver.Write(w, http.StatusOK, map[string]any{"entry": entry}, "查询成功")
+}
 
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
