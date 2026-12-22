@@ -96,7 +96,7 @@ export function AuditDetailDialog({
                 <Badge tone="success">{targetKindLabel(entry.target_kind)}</Badge>
                 {entry.target_label ? (
                   linkTo ? (
-                    <Link className="break-all font-medium hover:text-app-primary" to={linkTo} onClick={onClose}>
+                    <Link className="break-all font-medium text-app-primary hover:underline" to={linkTo} onClick={onClose}>
                       {entry.target_label}
                     </Link>
                   ) : (
@@ -114,7 +114,7 @@ export function AuditDetailDialog({
             value={
               entry.target_id ? (
                 linkTo ? (
-                  <Link className="break-all font-mono text-xs hover:text-app-primary" to={linkTo} onClick={onClose}>
+                  <Link className="break-all font-mono text-xs text-app-primary hover:underline" to={linkTo} onClick={onClose}>
                     {entry.target_id}
                   </Link>
                 ) : (

@@ -41,15 +41,11 @@ function buildColumns(onInspect: (entry: AuditEntry) => void): Array<Column<Audi
       header: "操作",
       render: (entry) => (
         <div className="min-w-0 max-w-md">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-auto max-w-full cursor-pointer justify-start p-0 text-left text-sm font-medium text-app-foreground hover:bg-transparent hover:text-app-primary"
-            onClick={() => onInspect(entry)}
-          >
-            <span className="line-clamp-2 break-all">{entry.summary}</span>
-          </Button>
-          <p className="mt-1 font-mono text-xs text-app-subtle">{auditActionLabel(entry.action)}</p>
+         
+          <span className="line-clamp-2 break-all">{entry.summary}</span>
+          <p className="mt-1 font-mono text-xs text-app-subtle">
+            <Badge tone="success"> {auditActionLabel(entry.action)}</Badge>
+          </p>
           {entry.api_key_id && (
             <p className="mt-1 break-all font-mono text-xs text-app-subtle">
               API Key：{entry.api_key_name ? `${entry.api_key_name} (${entry.api_key_id})` : entry.api_key_id}
@@ -64,7 +60,6 @@ function buildColumns(onInspect: (entry: AuditEntry) => void): Array<Column<Audi
       render: (entry) => (
         <div className="min-w-0 max-w-64">
           <div className="flex items-center gap-1.5">
-            <Badge tone="success">{targetKindLabel(entry.target_kind)}</Badge>
             {entry.target_label ? (
               <span className="truncate text-xs font-medium text-app-foreground" title={entry.target_label}>
                 {entry.target_label}
@@ -74,6 +69,7 @@ function buildColumns(onInspect: (entry: AuditEntry) => void): Array<Column<Audi
                 {entry.target_id}
               </span>
             ) : null}
+            <Badge tone="success">{targetKindLabel(entry.target_kind)}</Badge>
           </div>
           {entry.target_label && entry.target_id && entry.target_id !== entry.target_label && (
             <p className="mt-1 truncate font-mono text-xs text-app-subtle" title={entry.target_id}>

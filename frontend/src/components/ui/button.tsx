@@ -3,7 +3,7 @@ import * as Slot from "radix-ui/slot";
 import { cn } from "@/lib/cn";
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary" | "danger" | "ghost" | "glow-success" | "glow-danger";
+  variant?: "primary" | "secondary" | "danger" | "ghost" | "link" | "glow-success" | "glow-danger";
   size?: "sm" | "md";
   asChild?: boolean;
 };
@@ -15,12 +15,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       <Component
         ref={ref}
         className={cn(
-          "inline-flex items-center justify-center gap-1.5 rounded-md border font-medium transition-[color,background-color,border-color,box-shadow] outline-none disabled:pointer-events-none disabled:opacity-45",
-          size === "sm" ? "h-7 px-2.5 text-xs" : "h-9 px-3.5 text-sm",
+          "inline-flex items-center justify-center gap-1.5 font-medium transition-[color,background-color,border-color,box-shadow] outline-none disabled:pointer-events-none disabled:opacity-45",
+          variant !== "link" && "rounded-md border",
+          variant !== "link" && (size === "sm" ? "h-7 px-2.5 text-xs" : "h-9 px-3.5 text-sm"),
           variant === "primary" && "border-app-primary bg-app-primary text-white hover:bg-app-primary/90",
           variant === "secondary" && "border-app-border bg-app-surface hover:bg-app-hover",
           variant === "danger" && "border-app-danger/35 bg-app-danger/10 text-app-danger hover:bg-app-danger/20",
           variant === "ghost" && "border-transparent bg-transparent hover:bg-app-hover",
+          variant === "link" && "h-auto cursor-pointer border-0 bg-transparent p-0 text-app-primary hover:underline",
           variant === "glow-success" &&
             "border-app-success/45 bg-app-success/5 text-app-success shadow-[0_0_14px_-4px_color-mix(in_srgb,var(--success)_60%,transparent),inset_0_0_10px_-6px_color-mix(in_srgb,var(--success)_40%,transparent)] hover:border-app-success/75 hover:bg-app-success/10 hover:shadow-[0_0_18px_-3px_color-mix(in_srgb,var(--success)_75%,transparent),inset_0_0_12px_-6px_color-mix(in_srgb,var(--success)_50%,transparent)]",
           variant === "glow-danger" &&
