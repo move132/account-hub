@@ -133,7 +133,7 @@ export function saveBlob(filename: string, blob: Blob) {
   document.body.appendChild(anchor)
   anchor.click()
   anchor.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 export async function downloadApiFile(path: string, init: RequestInit = {}, fallbackFilename = "download.bin") {

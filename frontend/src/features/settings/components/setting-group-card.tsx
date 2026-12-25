@@ -155,7 +155,14 @@ function SettingControl({
               ? "pr-9 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               : undefined
           }
-          onChange={(event) => onChange(item.type === "integer" ? Number(event.target.value) : event.target.value)}
+          onChange={(event) => {
+            const raw = event.target.value;
+            if (item.type !== "integer") {
+              onChange(raw);
+              return;
+            }
+            onChange(raw === "" ? "" : Number(raw));
+          }}
         />
         {presentation && (
           <span

@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
 
 	"account-hub/pkg/upstream"
 )
+
+const maxResponseBytes = 4 << 20
 
 type Profile struct {
 	Email string
@@ -52,7 +55,7 @@ func (c *Client) Check(ctx context.Context, accessToken string) (Profile, error)
 		ID    string `json:"id"`
 		Email string `json:"email"`
 	}
-	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil || payload.ID == "" {
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxResponseBytes)).Decode(&payload); err != nil || payload.ID == "" {
 		return Profile{}, &upstream.Error{Code: upstream.InvalidResponse, Message: "上游账户响应格式错误", Cause: err}
 	}
 	return Profile{Email: payload.Email}, nil
@@ -76,7 +79,7 @@ func (c *Client) Refresh(ctx context.Context, sessionToken string) (RefreshResul
 		Expires      string `json:"expires"`
 		SessionToken string `json:"sessionToken"`
 	}
-	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil || payload.AccessToken == "" {
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxResponseBytes)).Decode(&payload); err != nil || payload.AccessToken == "" {
 		return RefreshResult{}, &upstream.Error{Code: upstream.InvalidResponse, Message: "刷新响应缺少 accessToken", Cause: err}
 	}
 	newSession := payload.SessionToken

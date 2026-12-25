@@ -32,7 +32,7 @@ var definitions = []Definition{
 	{Key: "token_refresh_batch_size", Group: "token", Label: "GPT账号单次刷新数量", Kind: Integer, DefaultValue: 100, Min: 1, Max: 1000},
 	{Key: "token_refresh_account_interval_seconds", Group: "token", Label: "GPT账号刷新间隔（秒）", Kind: Integer, DefaultValue: 6, Min: 1, Max: 300},
 	{Key: "dreamina_auto_refresh_enabled", Group: "dreamina", Label: "即梦自动刷新", Kind: Boolean, DefaultValue: false},
-	{Key: "dreamina_refresh_interval_days", Group: "dreamina", Label: "即梦刷新周期（天）", Kind: Integer, DefaultValue: 7, Min: 0, Max: 365},
+	{Key: "dreamina_refresh_interval_days", Group: "dreamina", Label: "即梦刷新周期（天）", Kind: Integer, DefaultValue: 7, Min: 1, Max: 365},
 	{Key: "dreamina_refresh_batch_size", Group: "dreamina", Label: "即梦单次刷新数量", Kind: Integer, DefaultValue: 100, Min: 1, Max: 1000},
 	{Key: "dreamina_refresh_account_interval_minutes", Group: "dreamina", Label: "即梦账号刷新间隔（分钟）", Kind: Integer, DefaultValue: 2, Min: 1, Max: 60},
 	{Key: "proxy_enabled", Group: "network", Label: "启用代理", Kind: Boolean, DefaultValue: false},

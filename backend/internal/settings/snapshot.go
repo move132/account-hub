@@ -62,7 +62,7 @@ func snapshotFromValues(values map[string]any) Snapshot {
 	return Snapshot{
 		Token: RefreshPolicy{Enabled: values["token_auto_refresh_enabled"].(bool), Interval: time.Duration(values["token_refresh_interval_hours"].(int)) * time.Hour,
 			BatchSize: values["token_refresh_batch_size"].(int), AccountInterval: time.Duration(values["token_refresh_account_interval_seconds"].(int)) * time.Second},
-		Dreamina: RefreshPolicy{Enabled: values["dreamina_auto_refresh_enabled"].(bool), Interval: time.Duration(values["dreamina_refresh_interval_days"].(int)) * 24 * time.Hour,
+		Dreamina: RefreshPolicy{Enabled: values["dreamina_auto_refresh_enabled"].(bool), Interval: time.Duration(max(values["dreamina_refresh_interval_days"].(int), 1)) * 24 * time.Hour,
 			BatchSize: values["dreamina_refresh_batch_size"].(int), AccountInterval: time.Duration(values["dreamina_refresh_account_interval_minutes"].(int)) * time.Minute},
 		Proxy: netconfig.Proxy{Enabled: values["proxy_enabled"].(bool), URL: values["proxy_url"].(string)},
 		WeCom: WeComNotification{

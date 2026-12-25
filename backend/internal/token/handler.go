@@ -157,6 +157,10 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	startedAt := h.service.now().UTC().UnixMilli()
 	item, err := h.service.Check(r.Context(), id)
+	if isRequestCanceled(r.Context(), err) {
+		httpserver.Error(w, r, 499, "REQUEST_CANCELED", "请求已取消", nil)
+		return
+	}
 	h.recordJob(r, "check", item, startedAt, err)
 	if err != nil {
 		if item.ID != "" {
@@ -179,11 +183,20 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	startedAt := h.service.now().UTC().UnixMilli()
 	item, err := h.service.Refresh(r.Context(), id)
+	var refreshErr *refreshError
+	persisted := errors.As(err, &refreshErr) && refreshErr.credentialsPersisted
+	if !persisted && isRequestCanceled(r.Context(), err) {
+		httpserver.Error(w, r, 499, "REQUEST_CANCELED", "请求已取消", nil)
+		return
+	}
 	h.recordJob(r, "refresh", item, startedAt, err)
 	if err != nil {
-		var refreshErr *refreshError
+		if isRequestCanceled(r.Context(), err) {
+			httpserver.Error(w, r, 499, "REQUEST_CANCELED", "请求已取消", nil)
+			return
+		}
 		switch {
-		case errors.As(err, &refreshErr) && refreshErr.credentialsPersisted:
+		case persisted:
 			h.log(r, "token_refresh", id, fmt.Sprintf("刷新 GPT账号（已保存新凭据，但资料校验失败：%s）", ErrorCode(err)))
 		case item.ID != "":
 			h.log(r, "token_refresh", id, fmt.Sprintf("刷新 GPT账号失败（%s）", ErrorCode(err)))
@@ -193,6 +206,10 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	}
 	h.log(r, "token_refresh", id, "刷新 GPT账号")
 	httpserver.Write(w, http.StatusOK, map[string]any{"token": item}, "刷新成功")
+}
+
+func isRequestCanceled(ctx context.Context, err error) bool {
+	return err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled)
 }
 
 func (h *Handler) Attempts(w http.ResponseWriter, r *http.Request) {

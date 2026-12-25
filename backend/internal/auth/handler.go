@@ -29,6 +29,7 @@ type principalKey string
 const sessionKey principalKey = "auth_session"
 
 type attemptBucket struct {
+	Key         string
 	Count       int
 	WindowStart time.Time
 }
@@ -76,7 +77,7 @@ func (h *Handler) Require(next http.Handler) http.Handler {
 		session, err := h.service.Authenticate(r.Context(), cookie.Value)
 		if err != nil {
 			if apperror.KindOf(err) == apperror.Unauthenticated {
-				clearCookies(w, r.TLS != nil)
+				clearCookies(w, h.isSecureRequest(r))
 				httpserver.Error(w, r, http.StatusUnauthorized, "SESSION_INVALID", "登录已失效", nil)
 			} else {
 				httpserver.ReportError(w, r, err, "AUTH_UNAVAILABLE", "暂时无法验证登录状态")
@@ -112,7 +113,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	ip := h.clientIP(r)
 	accountKey := ip + "|" + security.HashToken(body.Username)
 	if h.accountAttempts.rateLimited(accountKey, 5) || h.ipAttempts.rateLimited(ip, 20) {
-		_ = h.audit.Log(r.Context(), audit.Entry{Action: "login_rate_limited", TargetKind: "auth", Summary: "登录触发限流", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
+		_ = h.audit.Log(r.Context(), audit.Entry{Action: "login_rate_limited", TargetKind: "auth", Summary: "登录触发限流", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: ip})
 		httpserver.Error(w, r, http.StatusTooManyRequests, "LOGIN_RATE_LIMITED", "登录尝试过于频繁，请稍后重试", nil)
 		return
 	}
@@ -122,7 +123,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 			h.accountAttempts.recordFailure(accountKey)
 			h.ipAttempts.recordFailure(ip)
 		}
-		_ = h.audit.Log(r.Context(), audit.Entry{Action: "login_failed", TargetKind: "auth", Summary: "管理员登录失败", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
+		_ = h.audit.Log(r.Context(), audit.Entry{Action: "login_failed", TargetKind: "auth", Summary: "管理员登录失败", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: ip})
 		if errors.Is(err, ErrInvalidCredentials) {
 			httpserver.Error(w, r, http.StatusUnauthorized, "AUTH_INVALID_CREDENTIALS", "用户名或密码错误", nil)
 			return
@@ -131,8 +132,8 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.accountAttempts.clearFailures(accountKey)
-	setCookies(w, sessionToken, csrfToken, time.UnixMilli(session.ExpiresAt), r.TLS != nil)
-	_ = h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "login", TargetKind: "auth", Summary: "管理员登录", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
+	setCookies(w, sessionToken, csrfToken, time.UnixMilli(session.ExpiresAt), h.isSecureRequest(r))
+	_ = h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "login", TargetKind: "auth", Summary: "管理员登录", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: ip})
 	httpserver.Write(w, http.StatusOK, map[string]any{
 		"username": session.Username, "expires_at": session.ExpiresAt,
 	}, "登录成功")
@@ -223,14 +224,26 @@ func (h *Handler) clientIP(r *http.Request) string {
 	return peer
 }
 
+func (h *Handler) isSecureRequest(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	peerAddr, err := netip.ParseAddr(remoteHost(r.RemoteAddr))
+	if err != nil || !h.isTrustedProxy(peerAddr.WithZone("").Unmap()) {
+		return false
+	}
+	proto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+	return strings.EqualFold(proto, "https")
+}
+
 func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	session, _ := SessionFromContext(r.Context())
 	if err := h.service.Logout(r.Context(), session.IDHash); err != nil {
 		httpserver.ReportError(w, r, err, "LOGOUT_FAILED", "服务端会话撤销失败，请重试")
 		return
 	}
-	clearCookies(w, r.TLS != nil)
-	_ = h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "logout", TargetKind: "auth", Summary: "管理员退出", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
+	clearCookies(w, h.isSecureRequest(r))
+	_ = h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "logout", TargetKind: "auth", Summary: "管理员退出", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: h.clientIP(r)})
 	httpserver.Write(w, http.StatusOK, nil, "退出成功")
 }
 
@@ -251,7 +264,7 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session, _ := SessionFromContext(r.Context())
-	ctx := audit.WithEntry(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "password_change", TargetKind: "auth", Summary: "修改管理员密码", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr})
+	ctx := audit.WithEntry(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "password_change", TargetKind: "auth", Summary: "修改管理员密码", RequestID: httpserver.RequestID(r.Context()), RemoteAddr: h.clientIP(r)})
 	if err := h.service.ChangePassword(ctx, session, body.CurrentPassword, body.NewPassword, body.ConfirmPassword); err != nil {
 		switch {
 		case errors.Is(err, ErrInvalidCredentials):
@@ -352,7 +365,10 @@ func (l *attemptLimiter) recordFailure(key string) {
 			idx := overflowBucketIndex(key)
 			bucket := l.overflow[idx]
 			if bucket.Count == 0 || now.Sub(bucket.WindowStart) > loginWindow {
-				bucket = attemptBucket{WindowStart: now}
+				bucket = attemptBucket{Key: key, WindowStart: now}
+			} else if bucket.Key != key {
+				// A collision is shared and cannot be cleared by either key.
+				bucket.Key = ""
 			}
 			bucket.Count++
 			l.overflow[idx] = bucket
@@ -362,7 +378,7 @@ func (l *attemptLimiter) recordFailure(key string) {
 	bucket := attemptBucket{WindowStart: now}
 	if len(l.overflow) > 0 {
 		idx := overflowBucketIndex(key)
-		if fallback := l.overflow[idx]; fallback.Count > 0 && now.Sub(fallback.WindowStart) <= loginWindow {
+		if fallback := l.overflow[idx]; fallback.Count > 0 && fallback.Key == key && now.Sub(fallback.WindowStart) <= loginWindow {
 			bucket = fallback
 		}
 	}
@@ -377,4 +393,10 @@ func (l *attemptLimiter) clearFailures(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.buckets, key)
+	if len(l.overflow) > 0 {
+		idx := overflowBucketIndex(key)
+		if l.overflow[idx].Key == key {
+			l.overflow[idx] = attemptBucket{}
+		}
+	}
 }

@@ -2,6 +2,7 @@ package token
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"account-hub/pkg/upstream"
@@ -22,6 +23,9 @@ func (s *Service) Check(ctx context.Context, id string) (View, error) {
 		return viewForError(record, err), err
 	}
 	profile, operationErr := s.client.Check(ctx, record.AccessToken)
+	if operationErr != nil && ctx.Err() != nil && errors.Is(operationErr, context.Canceled) {
+		return ToView(record), operationErr
+	}
 	profile.Email = strings.ToLower(strings.TrimSpace(profile.Email))
 	if profile.Email != "" {
 		attempt.TargetLabel = profile.Email

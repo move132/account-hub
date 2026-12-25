@@ -295,6 +295,15 @@ func (m *Manager) claim(ctx context.Context, lane string) (Item, string, string,
 	if err != nil {
 		return Item{}, "", "", false, 0, err
 	}
+	if target.Valid && target.String != "" && m.isSingleInFlight(kind, action, target.String) {
+		if _, err := tx.ExecContext(ctx, `UPDATE job_items SET available_at=? WHERE id=? AND state='queued'`, now+1000, item.ID); err != nil {
+			return Item{}, "", "", false, 0, err
+		}
+		if err := tx.Commit(); err != nil {
+			return Item{}, "", "", false, 0, err
+		}
+		return Item{}, "", "", false, 200 * time.Millisecond, nil
+	}
 	item.TargetID = target.String
 	item.Attempts++
 	item.cooldown = delays[action]

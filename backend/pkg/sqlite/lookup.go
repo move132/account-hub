@@ -21,11 +21,13 @@ func QueryIn(ctx context.Context, db DBTX, query string, keys []string, scan fun
 		}
 		for rows.Next() {
 			if err := scan(rows); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return err
 			}
 		}
-		if err := rows.Err(); err != nil {
+		err = rows.Err()
+		_ = rows.Close()
+		if err != nil {
 			return err
 		}
 	}

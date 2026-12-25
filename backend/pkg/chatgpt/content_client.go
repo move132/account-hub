@@ -193,25 +193,32 @@ func (c *Client) DeleteLibraryFiles(ctx context.Context, accessToken string, fil
 	for range min(5, len(files)) {
 		workers.Go(func() {
 			for index := range indices {
-				if ctx.Err() != nil {
-					errorsByIndex[index] = ctx.Err()
-					continue
-				}
-				file := files[index]
-				query := url.Values{"file_id": {file.FileID}, "parent_directory_id": {file.ParentDirectoryID}, "file_name": {file.FileName}, "soft_delete": {"true"}}
-				response, err := c.contentRequest(ctx, accessToken, http.MethodPost, "/backend-api/files/library/files/"+url.PathEscape(file.LibraryFileID)+"/delete_stream", query, "/library?tab=images")
-				if err == nil {
-					var body []byte
-					body, err = io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
-					response.Body.Close()
-					if len(body) > 1<<20 {
-						err = invalidContent("删除响应超过大小限制")
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							errorsByIndex[index] = invalidContent("删除请求异常中断")
+						}
+					}()
+					if ctx.Err() != nil {
+						errorsByIndex[index] = ctx.Err()
+						return
 					}
-					if err == nil && deletionReportedError(body) {
-						err = invalidContent("上游未确认文件删除")
+					file := files[index]
+					query := url.Values{"file_id": {file.FileID}, "parent_directory_id": {file.ParentDirectoryID}, "file_name": {file.FileName}, "soft_delete": {"true"}}
+					response, err := c.contentRequest(ctx, accessToken, http.MethodPost, "/backend-api/files/library/files/"+url.PathEscape(file.LibraryFileID)+"/delete_stream", query, "/library?tab=images")
+					if err == nil {
+						var body []byte
+						body, err = io.ReadAll(io.LimitReader(response.Body, (1<<20)+1))
+						response.Body.Close()
+						if len(body) > 1<<20 {
+							err = invalidContent("删除响应超过大小限制")
+						}
+						if err == nil && deletionReportedError(body) {
+							err = invalidContent("上游未确认文件删除")
+						}
 					}
-				}
-				errorsByIndex[index] = err
+					errorsByIndex[index] = err
+				}()
 			}
 		})
 	}

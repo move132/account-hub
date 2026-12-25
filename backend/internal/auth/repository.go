@@ -127,6 +127,18 @@ func (r *Repository) Session(ctx context.Context, idHash string) (Session, error
 	return session, nil
 }
 
+func (r *Repository) SessionValid(ctx context.Context, idHash string) (bool, error) {
+	var expiresAt int64
+	err := r.db.QueryRowContext(ctx, `SELECT expires_at FROM admin_sessions WHERE id_hash = ?`, idHash).Scan(&expiresAt)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return expiresAt > time.Now().UTC().UnixMilli(), nil
+}
+
 func (r *Repository) DeleteSession(ctx context.Context, idHash string) error {
 	// Deleting an already revoked session is idempotent; persistence failures are not.
 	_, err := r.db.ExecContext(ctx, "DELETE FROM admin_sessions WHERE id_hash = ?", idHash)

@@ -91,10 +91,13 @@ export function HistoryCleanupCard() {
       </div>
       <ConfirmDialog
         open={confirmOpen}
-        onOpenChange={setConfirmOpen}
+        onOpenChange={(open) => {
+          if (!open && !cleaning) setConfirmOpen(false);
+        }}
         title="清理历史日志"
         description="确定清理所选时间之前的审计日志、执行记录和已结束任务记录吗？此操作无法撤销，执行中和排队中的任务不会删除。"
         confirmLabel={cleaning ? "清理中…" : "清理日志"}
+        pending={cleaning}
         danger
         onConfirm={() => void run()}
       />

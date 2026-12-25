@@ -23,15 +23,19 @@ type ListFilter struct {
 
 type Scanner = sqlite.Scanner
 
+func escapeLike(value string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(value)
+}
+
 func List[T any](ctx context.Context, db *sql.DB, provider Provider, columns string, f ListFilter, scan func(Scanner) (T, error)) ([]T, int, error) {
 	where := " FROM " + provider.table() + " WHERE 1=1"
 	var args []any
 	if f.Search != "" {
-		like := "%" + f.Search + "%"
-		where += " AND (email LIKE ? OR note LIKE ?"
+		like := "%" + escapeLike(f.Search) + "%"
+		where += ` AND (email LIKE ? ESCAPE '\' OR note LIKE ? ESCAPE '\'`
 		args = append(args, like, like)
 		if provider == Token {
-			where += " OR name LIKE ?"
+			where += ` OR name LIKE ? ESCAPE '\'`
 			args = append(args, like)
 		}
 		where += ")"

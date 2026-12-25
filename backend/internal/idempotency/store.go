@@ -180,6 +180,13 @@ func (s *Store) MarkUncertain(ctx context.Context, record Record) error {
 	return err
 }
 
+func (s *Store) Release(ctx context.Context, record Record) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM idempotency_keys
+        WHERE actor_id=? AND route=? AND key=? AND owner_token=? AND state='processing'`,
+		record.ActorID, record.Route, record.Key, record.OwnerToken)
+	return err
+}
+
 type recordContextKey struct{}
 
 func WithRecord(ctx context.Context, record Record) context.Context {

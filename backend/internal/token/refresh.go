@@ -83,6 +83,9 @@ func (s *Service) runRefresh(ctx context.Context, record Record, attempt Attempt
 			return viewForError(record, err), err
 		}
 		result, operationErr = s.client.Refresh(ctx, record.SessionToken)
+		if operationErr != nil && ctx.Err() != nil && errors.Is(operationErr, context.Canceled) {
+			return ToView(record), operationErr
+		}
 	}
 	var profile Profile
 	var profileInterrupted bool
@@ -128,7 +131,9 @@ func (s *Service) runRefresh(ctx context.Context, record Record, attempt Attempt
 		if errors.As(operationErr, &rErr) {
 			rErr.credentialsPersisted = resuming || outcome.savesCredentials
 		}
-		s.notifyFailure(updated, attempt, operationErr)
+		if !profileInterrupted {
+			s.notifyFailure(updated, attempt, operationErr)
+		}
 		return ToView(updated), operationErr
 	}
 	s.logger.Info("令牌刷新成功", "token_id", record.ID, "trigger", refreshTrigger(ctx), "next_refresh_at", next)

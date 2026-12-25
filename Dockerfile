@@ -21,7 +21,7 @@ WORKDIR /app
 COPY --from=go-build /out/account-hub /app/account-hub
 RUN mkdir -p /app/data && chown -R 65532:65532 /app
 # Generate the entrypoint here (not COPY) to avoid Windows CRLF breaking the shebang.
-RUN printf '#!/bin/sh\nset -e\nchown -R 65532:65532 /app/data\nexec su-exec 65532:65532 /app/account-hub "$@"\n' > /app/entrypoint.sh \
+RUN printf '#!/bin/sh\nset -e\nchown -R -h 65532:65532 /app/data\nexec su-exec 65532:65532 /app/account-hub "$@"\n' > /app/entrypoint.sh \
     && chmod +x /app/entrypoint.sh
 VOLUME ["/app/data"]
 EXPOSE 8500

@@ -143,6 +143,10 @@ func (c *Client) do(ctx context.Context, factory RequestFactory, retries int, fo
 		request = request.WithContext(ctx)
 		attemptStarted := time.Now()
 		response, err := httpClient.Do(request)
+		if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+			cancel()
+			return nil, ctx.Err()
+		}
 		c.logUpstreamResult(request, response, err, attempt+1, retries+1, time.Since(attemptStarted))
 		if err == nil {
 			if rejection := classifyAccessError(response); rejection != nil {

@@ -136,6 +136,10 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	startedAt := h.service.now().UTC().UnixMilli()
 	item, credit, err := h.service.Check(r.Context(), id)
+	if isRequestCanceled(r.Context(), err) {
+		httpserver.Error(w, r, 499, "REQUEST_CANCELED", "请求已取消", nil)
+		return
+	}
 	h.recordJob(r, "check", item, startedAt, err)
 	if err != nil {
 		if item.ID != "" {
@@ -158,6 +162,10 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	startedAt := h.service.now().UTC().UnixMilli()
 	item, err := h.service.Refresh(r.Context(), id)
+	if isRequestCanceled(r.Context(), err) {
+		httpserver.Error(w, r, 499, "REQUEST_CANCELED", "请求已取消", nil)
+		return
+	}
 	h.recordJob(r, "refresh", item, startedAt, err)
 	if err != nil {
 		if item.ID != "" {
@@ -180,6 +188,10 @@ func (h *Handler) Credit(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	startedAt := h.service.now().UTC().UnixMilli()
 	item, credit, err := h.service.Check(r.Context(), id)
+	if isRequestCanceled(r.Context(), err) {
+		httpserver.Error(w, r, 499, "REQUEST_CANCELED", "请求已取消", nil)
+		return
+	}
 	h.recordJob(r, "check", item, startedAt, err)
 	if err != nil {
 		if item.ID != "" {
@@ -192,8 +204,18 @@ func (h *Handler) Credit(w http.ResponseWriter, r *http.Request) {
 	httpserver.Write(w, http.StatusOK, map[string]any{"balance": credit.Balance, "upstream": security.Redact(credit.Raw)}, "查询成功")
 }
 
+func isRequestCanceled(ctx context.Context, err error) bool {
+	return err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled)
+}
+
 func (h *Handler) ClaimCredit(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	release, err := h.beginJob(r.Context(), "claim", id)
+	if err != nil {
+		handleError(w, r, err, "领取积分失败")
+		return
+	}
+	defer release()
 	result, err := h.service.ClaimCredit(r.Context(), id)
 	if err != nil && result.RemoteCompleted {
 		switch result.Status {

@@ -156,11 +156,11 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		data = map[string]any{"job": item}
 	}
 	if err != nil {
-		status := http.StatusInternalServerError
 		if errors.Is(err, ErrNotFound) {
-			status = http.StatusNotFound
+			httpserver.Error(w, r, http.StatusNotFound, "JOB_NOT_FOUND", "任务不存在", nil)
+			return
 		}
-		httpserver.Error(w, r, status, "JOB_NOT_FOUND", "任务不存在", nil)
+		httpserver.ReportError(w, r, err, "JOB_READ_FAILED", "读取任务失败")
 		return
 	}
 	httpserver.Write(w, http.StatusOK, data, "查询成功")

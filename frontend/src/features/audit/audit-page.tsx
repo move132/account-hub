@@ -74,7 +74,8 @@ const columns: Array<Column<AuditEntry>> = [
 
 export function AuditPage() {
   const [params, setParams] = useSearchParams();
-  const page = Math.max(1, Number(params.get("page") || 1));
+  const parsedPage = Number.parseInt(params.get("page") ?? "1", 10);
+  const page = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
   const pageSize = parsePageSize(params.get("page_size"));
   const { search, searchInput, setSearchInput } = useSearchParam();
   const targetKind = params.get("target_kind") || "all";

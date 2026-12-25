@@ -89,7 +89,7 @@ export function TokenFormDialog({ editor }: { editor: AccountEditor<TokenEditVie
             <Textarea
               name="session-token"
               autoComplete="off"
-              placeholder={editing ? "留空则保留原 Session Token" : "请粘贴 Session Token（可选，用于刷新 Access Token）"}
+              placeholder={editing ? "清空后保存可移除已保存的 Session Token" : "请粘贴 Session Token（可选，用于刷新 Access Token）"}
               value={form.session_token}
               onChange={(event) => setForm({ ...form, session_token: event.target.value })}
             />

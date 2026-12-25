@@ -2,6 +2,7 @@ package dreamina
 
 import (
 	"context"
+	"errors"
 
 	"account-hub/pkg/apperror"
 	"account-hub/pkg/upstream"
@@ -25,6 +26,9 @@ func (s *Service) Check(ctx context.Context, id string) (View, CreditResult, err
 		return viewForError(record, err), CreditResult{}, err
 	}
 	credit, operationErr := s.client.Check(ctx, record.SessionID)
+	if operationErr != nil && ctx.Err() != nil && errors.Is(operationErr, context.Canceled) {
+		return ToView(record), CreditResult{}, operationErr
+	}
 	s.finishAttempt(&attempt, operationErr)
 	writeCtx, cancel := completionContext(ctx)
 	defer cancel()

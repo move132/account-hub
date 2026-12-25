@@ -80,7 +80,7 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 			}
 			return
 		}
-		recorder := newRecorder()
+		recorder := newRecorder(w)
 		r = r.WithContext(WithRecord(r.Context(), record))
 		defer func() {
 			if recovered := recover(); recovered != nil {
@@ -98,6 +98,27 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
 		defer cancel()
+		if recorder.streamed {
+			saved, found, lookupErr := m.store.Lookup(ctx, record.Request)
+			if lookupErr != nil || !found || saved.State != "completed" {
+				_ = m.store.MarkUncertain(ctx, record)
+			}
+			return
+		}
+		if recorder.status >= http.StatusInternalServerError || recorder.status == http.StatusTooManyRequests || r.Context().Err() != nil {
+			saved, found, lookupErr := m.store.Lookup(ctx, record.Request)
+			if lookupErr == nil && found && saved.State == "completed" && saved.Status >= 200 && saved.Status < 400 {
+				copyHeaders(w.Header(), saved.Headers)
+				w.WriteHeader(saved.Status)
+				_, _ = w.Write([]byte(saved.Body))
+				return
+			}
+			_ = m.store.MarkUncertain(ctx, record)
+			copyHeaders(w.Header(), recorder.header)
+			w.WriteHeader(recorder.status)
+			_, _ = w.Write(recorder.body.Bytes())
+			return
+		}
 		saveErr := m.store.Complete(ctx, record, Result{Status: recorder.status, Body: recorder.body.String(), Headers: recorder.header})
 		if saveErr != nil || recorder.status >= 400 {
 			// The application may already have committed both its mutation and a
@@ -129,14 +150,18 @@ func copyHeaders(to, from http.Header) {
 	}
 }
 
+const maxCaptureBytes = 4 << 20
+
 type recorder struct {
-	header http.Header
-	status int
-	body   bytes.Buffer
+	w        http.ResponseWriter
+	header   http.Header
+	status   int
+	body     bytes.Buffer
+	streamed bool
 }
 
-func newRecorder() *recorder            { return &recorder{header: make(http.Header)} }
-func (r *recorder) Header() http.Header { return r.header }
+func newRecorder(w http.ResponseWriter) *recorder { return &recorder{w: w, header: make(http.Header)} }
+func (r *recorder) Header() http.Header           { return r.header }
 func (r *recorder) WriteHeader(status int) {
 	if r.status == 0 {
 		r.status = status
@@ -145,6 +170,23 @@ func (r *recorder) WriteHeader(status int) {
 func (r *recorder) Write(body []byte) (int, error) {
 	if r.status == 0 {
 		r.WriteHeader(http.StatusOK)
+	}
+	if r.streamed {
+		return r.w.Write(body)
+	}
+	if r.body.Len()+len(body) > maxCaptureBytes {
+		copyHeaders(r.w.Header(), r.header)
+		r.w.WriteHeader(r.status)
+		if r.body.Len() > 0 {
+			if _, err := r.w.Write(r.body.Bytes()); err != nil {
+				r.streamed = true
+				r.body.Reset()
+				return 0, err
+			}
+			r.body.Reset()
+		}
+		r.streamed = true
+		return r.w.Write(body)
 	}
 	return r.body.Write(body)
 }

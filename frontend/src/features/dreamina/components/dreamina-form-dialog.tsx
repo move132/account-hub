@@ -51,7 +51,7 @@ export function DreaminaFormDialog({ editor }: { editor: AccountEditor<DreaminaE
             <Input name="account-password" autoComplete="off" type={editing ? "text" : "password"} required={!editing} placeholder={editing ? "留空则保留原密码" : "请输入即梦账号登录密码（必填）"} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
           </Field>
           <Field label="Session ID">
-            <Textarea name="session-id" autoComplete="off" placeholder={editing ? "留空则保留原 Session ID" : "请粘贴账号的 Session ID（可选）"} value={form.session_id} onChange={(event) => setForm({ ...form, session_id: event.target.value })} />
+            <Textarea name="session-id" autoComplete="off" placeholder={editing ? "清空后保存可移除已保存的 Session ID" : "请粘贴账号的 Session ID（可选）"} value={form.session_id} onChange={(event) => setForm({ ...form, session_id: event.target.value })} />
           </Field>
           <Field label="状态">
             <Select ariaLabel="即梦账号状态" value={form.status} onValueChange={(value) => setForm({ ...form, status: value as "enabled" | "disabled" })} options={statusOptions} />

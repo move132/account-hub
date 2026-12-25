@@ -14,17 +14,29 @@ export function BatchActionBar({
 }) {
   const [confirmAction, setConfirmAction] = useState<BatchConfirmAction | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const confirmCheckOrRefresh = async () => {
-    if (!confirmAction) return;
+    if (!confirmAction || submitting) return;
     const action = confirmAction;
-    setConfirmAction(null);
-    await onBatchAction(action);
+    setSubmitting(true);
+    try {
+      await onBatchAction(action);
+      setConfirmAction(null);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const confirmDelete = async () => {
-    await onBatchAction("delete");
-    setDeleteOpen(false);
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      await onBatchAction("delete");
+      setDeleteOpen(false);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -55,18 +67,24 @@ export function BatchActionBar({
 
       <ConfirmDialog
         open={Boolean(confirmAction)}
-        onOpenChange={(open) => !open && setConfirmAction(null)}
+        onOpenChange={(open) => {
+          if (!open && !submitting) setConfirmAction(null);
+        }}
         title={confirmAction === "check" ? `批量检查${entityLabel}` : `批量刷新${entityLabel}`}
         description={`确定对选中的 ${selectedCount} 项执行${confirmAction === "check" ? "批量检查" : "批量刷新"}吗？该操作由后台任务执行。`}
-        confirmLabel={confirmAction === "check" ? "创建检查任务" : "创建刷新任务"}
+        confirmLabel={submitting ? "提交中…" : confirmAction === "check" ? "创建检查任务" : "创建刷新任务"}
+        pending={submitting}
         onConfirm={() => void confirmCheckOrRefresh()}
       />
       <ConfirmDialog
         open={deleteOpen}
-        onOpenChange={setDeleteOpen}
+        onOpenChange={(open) => {
+          if (!open && !submitting) setDeleteOpen(false);
+        }}
         title={`批量删除${entityLabel}`}
         description={`确定删除选中的 ${selectedCount} 项吗？该操作由后台任务执行。`}
-        confirmLabel="创建删除任务"
+        confirmLabel={submitting ? "提交中…" : "创建删除任务"}
+        pending={submitting}
         danger
         onConfirm={() => void confirmDelete()}
       />

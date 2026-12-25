@@ -2,22 +2,22 @@ package runtimelog
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"account-hub/internal/auth"
-	"account-hub/pkg/apperror"
 	"account-hub/pkg/httpserver"
 	"account-hub/pkg/logging"
 )
 
+const maxConcurrentStreams = 16
+
 type SessionStore interface {
-	Session(context.Context, string) (auth.Session, error)
+	SessionValid(context.Context, string) (bool, error)
 }
 
 type Handler struct {
@@ -25,6 +25,7 @@ type Handler struct {
 	sessions          SessionStore
 	heartbeatInterval time.Duration
 	writeTimeout      time.Duration
+	active            atomic.Int32
 }
 
 func NewHandler(buffer *logging.Buffer, sessions SessionStore) *Handler {
@@ -37,6 +38,19 @@ func (h *Handler) Stream(w http.ResponseWriter, r *http.Request) {
 		httpserver.Error(w, r, http.StatusUnauthorized, "AUTH_REQUIRED", "请先登录", nil)
 		return
 	}
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Accel-Buffering", "no")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if h.active.Add(1) > maxConcurrentStreams {
+		h.active.Add(-1)
+		httpserver.Error(w, r, http.StatusTooManyRequests, "STREAM_LIMIT_REACHED", "实时日志订阅连接数已达上限", nil)
+		return
+	}
+	defer h.active.Add(-1)
 	controller := http.NewResponseController(w)
 	if err := controller.SetWriteDeadline(time.Now().Add(h.writeTimeout)); err != nil {
 		httpserver.Error(w, r, http.StatusInternalServerError, "STREAM_UNAVAILABLE", "暂时无法订阅运行日志", nil)
@@ -45,10 +59,6 @@ func (h *Handler) Stream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
-	if r.Method == http.MethodHead {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
 
 	cursor := r.Header.Get("Last-Event-ID")
 	if cursor == "" {
@@ -88,12 +98,13 @@ func (h *Handler) Stream(w http.ResponseWriter, r *http.Request) {
 		case <-snapshot.Changed:
 		case <-ticker.C:
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-			_, err := h.sessions.Session(ctx, session.IDHash)
+			valid, err := h.sessions.SessionValid(ctx, session.IDHash)
 			cancel()
 			if err != nil {
-				if errors.Is(err, sql.ErrNoRows) || apperror.KindOf(err) == apperror.Unauthenticated {
-					h.writeEvent(w, controller, "auth-expired", "", nil)
-				}
+				return
+			}
+			if !valid {
+				h.writeEvent(w, controller, "auth-expired", "", nil)
 				return
 			}
 			if err := controller.SetWriteDeadline(time.Now().Add(h.writeTimeout)); err != nil {

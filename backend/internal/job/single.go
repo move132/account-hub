@@ -38,6 +38,7 @@ func (m *Manager) BeginSingle(ctx context.Context, targetKind, action, targetID 
 			m.singleMu.Lock()
 			delete(m.singleInFlight, key)
 			m.singleMu.Unlock()
+			m.signal(targetKind)
 		})
 	}
 	tx, err := m.db.BeginTx(ctx, nil)

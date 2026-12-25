@@ -4,6 +4,67 @@ import { Button, ImagePreview, Spinner } from "@/components/ui";
 import { errorMessage } from "@/lib/api";
 import { fetchTokenImage } from "../api";
 
+const MAX_IMAGE_CONCURRENCY = 3;
+const MAX_IMAGE_CACHE = 24;
+const imageCache = new Map<string, string>();
+let activeLoads = 0;
+const waitQueue: Array<() => void> = [];
+
+function acquireImageSlot(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+  if (activeLoads < MAX_IMAGE_CONCURRENCY) {
+    activeLoads += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      const idx = waitQueue.indexOf(grant);
+      if (idx >= 0) waitQueue.splice(idx, 1);
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const grant = () => {
+      signal.removeEventListener("abort", onAbort);
+      if (signal.aborted) {
+        releaseImageSlot();
+        reject(new DOMException("Aborted", "AbortError"));
+        return;
+      }
+      resolve();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    waitQueue.push(grant);
+  });
+}
+
+function releaseImageSlot() {
+  const next = waitQueue.shift();
+  if (next) next();
+  else activeLoads = Math.max(0, activeLoads - 1);
+}
+
+async function loadTokenImage(tokenId: string, fileId: string, signal: AbortSignal): Promise<string> {
+  const key = `${tokenId}:${fileId}`;
+  const cached = imageCache.get(key);
+  if (cached) {
+    imageCache.delete(key);
+    imageCache.set(key, cached);
+    return cached;
+  }
+  await acquireImageSlot(signal);
+  try {
+    const dataURL = await fetchTokenImage(tokenId, fileId, signal);
+    imageCache.delete(key);
+    imageCache.set(key, dataURL);
+    if (imageCache.size > MAX_IMAGE_CACHE) {
+      const oldest = imageCache.keys().next().value;
+      if (oldest) imageCache.delete(oldest);
+    }
+    return dataURL;
+  } finally {
+    releaseImageSlot();
+  }
+}
+
 export function TokenContentImage({
   tokenId,
   fileId,
@@ -40,7 +101,7 @@ export function TokenContentImage({
     const controller = new AbortController();
     setError("");
     setURL("");
-    void fetchTokenImage(tokenId, fileId, controller.signal)
+    void loadTokenImage(tokenId, fileId, controller.signal)
       .then((dataURL) => {
         if (!controller.signal.aborted) setURL(dataURL);
       })
@@ -106,7 +167,7 @@ export function TokenContentImagePreview({
     const controller = new AbortController();
     setURL("");
     setError("");
-    void fetchTokenImage(tokenId, fileId, controller.signal)
+    void loadTokenImage(tokenId, fileId, controller.signal)
       .then((dataURL) => {
         if (!controller.signal.aborted) setURL(dataURL);
       })

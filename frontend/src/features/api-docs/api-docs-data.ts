@@ -116,6 +116,7 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
         o("data.page_size", "number", "每页条数。"),
         o("data.total", "number", "账号总条数。"),
         o("data.total_pages", "number", "总页数。"),
+        ...commonEnvelopeOutputs,
       ],
       curl: [
         `curl "${base}/api/v1/tokens?page=1&page_size=20&status=enabled" \\`,
@@ -219,11 +220,12 @@ export function buildApiEndpointDocs(origin: string): ApiEndpointDoc[] {
       title: "更新 GPT 账号",
       method: "POST",
       path: "/api/v1/tokens/{id}",
-      summary: "按需增量更新指定字段；不做乐观锁校验，请求体不接受 version，账号不存在返回 404 TOKEN_NOT_FOUND。",
+      summary: "按需增量更新指定字段；更新凭据时可选传 expected_credential_version 做乐观锁校验（版本不匹配返回 409 CREDENTIAL_CONFLICT），账号不存在返回 404 TOKEN_NOT_FOUND。",
       params: [
         authHeader,
         jsonHeader,
         idPathParam,
+        p("expected_credential_version", "JSON 体", "整数", false, "可选乐观锁版本号，更新凭据字段时若与当前版本不一致返回 409 CREDENTIAL_CONFLICT。"),
         p("name", "JSON 体", "字符串", false, "新的显示名称，最多 200 个字符；省略则保持原值。"),
         p("email", "JSON 体", "字符串", false, "新的邮箱（自动转小写），最多 320 个字符；省略则保持原值。"),
         p("access_token", "JSON 体", "字符串", false, "新的 Access Token（传参时不能为空）；变更后 check_state 重置为 unchecked。"),

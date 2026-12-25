@@ -36,13 +36,15 @@ func scrubImportHistory(ctx context.Context, db *sql.DB) error {
 		for rows.Next() {
 			var id int64
 			if err := rows.Scan(&id); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return err
 			}
 			cursor = max(cursor, id+1)
 			changed++
 		}
-		if err := rows.Err(); err != nil {
+		err = rows.Err()
+		_ = rows.Close()
+		if err != nil {
 			return err
 		}
 		if changed == 0 || changed > remaining {

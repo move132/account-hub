@@ -2,6 +2,7 @@ package dreamina
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"account-hub/pkg/apperror"
@@ -36,6 +37,9 @@ func (s *Service) Refresh(ctx context.Context, id string) (View, error) {
 		return viewForError(record, err), err
 	}
 	login, operationErr := s.client.Login(ctx, record.Email, record.Password)
+	if operationErr != nil && ctx.Err() != nil && errors.Is(operationErr, context.Canceled) {
+		return ToView(record), operationErr
+	}
 	s.finishAttempt(&attempt, operationErr)
 	if refreshpolicy.ReplayScheduledFailure(ctx, operationErr) {
 		attempt.OperationKey = operationKey(ctx)

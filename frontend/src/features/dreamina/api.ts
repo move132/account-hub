@@ -46,9 +46,11 @@ export async function updateDreaminaAccount(original: DreaminaEditView, form: Dr
   const password = form.password.trim();
   const session = form.session_id.trim();
   if (form.password !== original.password && password && password !== original.password) payload.password = password;
-  if (form.session_id !== original.session_id && session && session !== original.session_id) payload.session_id = session;
+  if (session !== original.session_id.trim()) {
+    payload.session_id = session;
+  }
   if (form.email.trim().toLowerCase() !== original.email.trim().toLowerCase()) payload.email = form.email;
-  if (payload.email !== undefined || payload.password || payload.session_id) {
+  if (payload.email !== undefined || payload.password !== undefined || payload.session_id !== undefined) {
     payload.expected_credential_version = original.credential_version;
   }
   if (form.status !== original.status) payload.status = form.status;

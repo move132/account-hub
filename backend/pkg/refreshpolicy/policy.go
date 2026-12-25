@@ -47,7 +47,7 @@ func CheckEligibility(enabled bool, status string, nextRefreshAt *int64, now tim
 // Callers supply their persisted deadline and failure count; retry delay is bounded at one hour.
 func NextDeadline(ctx context.Context, previousDeadline *int64, consecutiveFailures int, now time.Time, normalInterval time.Duration, operationErr error) int64 {
 	if operationErr == nil {
-		return now.Add(normalInterval).UnixMilli()
+		return now.Add(max(normalInterval, time.Hour)).UnixMilli()
 	}
 	if ctx.Err() != nil {
 		if previousDeadline != nil {

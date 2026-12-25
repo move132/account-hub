@@ -50,7 +50,7 @@ export async function fetchJob(id: string, options: { summary?: boolean; signal?
 }
 
 export async function cancelJob(id: string) {
-  const data = await api<{ job: JobView }>(`/api/v1/jobs/${id}/cancellations`, {
+  const data = await api<{ job: JobView }>(`/api/v1/jobs/${encodeURIComponent(id)}/cancellations`, {
     method: "POST",
     ...jsonBody({}),
   });
@@ -58,7 +58,7 @@ export async function cancelJob(id: string) {
 }
 
 export function deleteJob(id: string) {
-  return api(`/api/v1/jobs/${id}`, { method: "DELETE" });
+  return api(`/api/v1/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export function deleteJobs(ids: string[]) {

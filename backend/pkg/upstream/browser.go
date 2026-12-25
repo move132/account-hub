@@ -78,7 +78,7 @@ func (t *browserTransport) RoundTrip(request *http.Request) (*http.Response, err
 	setDefault("accept-language", "en-US,en;q=0.9")
 	autoDecompress := request.Header.Get("Accept-Encoding") == "" && request.Header.Get("Range") == "" && request.Method != http.MethodHead
 	if autoDecompress {
-		setDefault("accept-encoding", "gzip, deflate, br, zstd")
+		setDefault("accept-encoding", "gzip, br, zstd")
 	}
 	upstreamRequest.Header[fhttp.HeaderOrderKey] = []string{
 		"sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "user-agent",
@@ -93,7 +93,7 @@ func (t *browserTransport) RoundTrip(request *http.Request) (*http.Response, err
 	// explicitly advertised encoding. Normalize that behavior for JSON callers.
 	if autoDecompress && !response.Uncompressed {
 		switch response.Header.Get("Content-Encoding") {
-		case "gzip", "deflate", "br", "zstd":
+		case "gzip", "br", "zstd":
 			response.Body = fhttp.DecompressBody(response)
 		}
 	}

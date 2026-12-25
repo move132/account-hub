@@ -64,8 +64,12 @@ export async function updateToken(original: TokenEditView, form: TokenFormValues
   if (form.access_token !== original.access_token && access && access !== original.access_token) {
     payload.access_token = access;
   }
-  if (form.session_token !== original.session_token && session && session !== original.session_token) payload.session_token = session;
-  if (payload.access_token || payload.session_token) payload.expected_credential_version = original.credential_version;
+  if (session !== original.session_token.trim()) {
+    payload.session_token = session;
+  }
+  if (payload.access_token !== undefined || payload.session_token !== undefined) {
+    payload.expected_credential_version = original.credential_version;
+  }
   if (form.name.trim() !== original.name.trim()) payload.name = form.name;
   if (form.email.trim().toLowerCase() !== original.email.trim().toLowerCase()) payload.email = form.email;
   if (form.status !== original.status) payload.status = form.status;

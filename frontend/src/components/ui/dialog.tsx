@@ -64,7 +64,7 @@ export function ConfirmDialog({
   confirmLabel = "确认",
   onConfirm,
   danger,
-  pending = false,
+  pending,
 }: {
   open: boolean;
   onOpenChange: (value: boolean) => void;
@@ -75,8 +75,16 @@ export function ConfirmDialog({
   danger?: boolean;
   pending?: boolean;
 }) {
+  const managed = pending !== undefined;
+  const isPending = Boolean(pending);
+  const confirmButton = (
+    <Button variant={danger ? "danger" : "primary"} disabled={isPending} onClick={onConfirm}>
+      {confirmLabel}
+    </Button>
+  );
+
   return (
-    <AlertDialog.Root open={open} onOpenChange={onOpenChange}>
+    <AlertDialog.Root open={open} onOpenChange={isPending ? undefined : onOpenChange}>
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-40 bg-black/70" />
         <AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 overscroll-contain rounded-xl border border-app-border bg-app-surface p-5 shadow-2xl">
@@ -86,13 +94,9 @@ export function ConfirmDialog({
           </AlertDialog.Description>
           <div className="mt-5 flex justify-end gap-2">
             <AlertDialog.Cancel asChild>
-              <Button disabled={pending}>取消</Button>
+              <Button disabled={isPending}>取消</Button>
             </AlertDialog.Cancel>
-            <AlertDialog.Action asChild>
-              <Button variant={danger ? "danger" : "primary"} disabled={pending} onClick={onConfirm}>
-                {confirmLabel}
-              </Button>
-            </AlertDialog.Action>
+            {managed ? confirmButton : <AlertDialog.Action asChild>{confirmButton}</AlertDialog.Action>}
           </div>
         </AlertDialog.Content>
       </AlertDialog.Portal>

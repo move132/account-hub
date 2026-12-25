@@ -114,7 +114,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await api("/api/v1/auth/logout", { method: "POST", ...jsonBody({}) });
     } catch (error) {
-      if (!isSessionExpiredError(error)) throw error;
+      if (!isSessionExpiredError(error)) {
+        throw error;
+      }
     } finally {
       loggingOutRef.current = false;
     }

@@ -17,6 +17,8 @@ import (
 	"account-hub/pkg/upstream"
 )
 
+const maxResponseBytes = 4 << 20
+
 type LoginResult struct {
 	SessionID        string
 	SessionExpiresAt string
@@ -76,7 +78,7 @@ func (c *Client) Login(ctx context.Context, email, password string) (LoginResult
 			Description string `json:"description"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxResponseBytes)).Decode(&payload); err != nil {
 		return LoginResult{}, &upstream.Error{Code: upstream.InvalidResponse, Message: "即梦登录响应格式错误", Cause: err}
 	}
 	if payload.Message != "success" {
@@ -149,9 +151,12 @@ func (c *Client) Assets(ctx context.Context, sessionID string, offset, count int
 	}
 	defer response.Body.Close()
 	var result map[string]any
-	raw, err := io.ReadAll(response.Body)
+	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
 		return nil, responseReadError("即梦历史响应读取失败", response, err)
+	}
+	if len(raw) > maxResponseBytes {
+		return nil, &upstream.Error{Code: upstream.InvalidResponse, HTTPStatus: response.StatusCode, Message: "上游响应超过大小限制"}
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, invalidJSONError("即梦历史响应格式错误", response, raw, err)
@@ -184,9 +189,12 @@ func (c *Client) commerce(ctx context.Context, path, sessionID string, payload a
 	}
 	defer response.Body.Close()
 	var result map[string]any
-	raw, err := io.ReadAll(response.Body)
+	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
 		return nil, responseReadError("即梦积分响应读取失败", response, err)
+	}
+	if len(raw) > maxResponseBytes {
+		return nil, &upstream.Error{Code: upstream.InvalidResponse, HTTPStatus: response.StatusCode, Message: "上游响应超过大小限制"}
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, invalidJSONError("即梦积分响应格式错误", response, raw, err)
