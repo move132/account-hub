@@ -1,0 +1,71 @@
+package dreamina
+
+import (
+	"net/http"
+
+	"account-hub/internal/audit"
+	"account-hub/internal/auth"
+	"account-hub/pkg/httpserver"
+)
+
+func dreaminaAuditLabel(item View) string {
+	if item.Email != "" {
+		return item.Email
+	}
+	return item.ID
+}
+
+func dreaminaAuditSummary(prefix string, item View) string {
+	display := dreaminaAuditLabel(item)
+	if display != "" && display != item.ID {
+		return prefix + "：" + display
+	}
+	return prefix
+}
+
+func dreaminaAuditDetails(item View, extra map[string]any) map[string]any {
+	details := map[string]any{"account": item}
+	for k, v := range extra {
+		details[k] = v
+	}
+	return details
+}
+
+func updatedDreaminaFields(input UpdateInput) []string {
+	fields := make([]string, 0, 6)
+	if input.Email != nil {
+		fields = append(fields, "email")
+	}
+	if input.Password != nil {
+		fields = append(fields, "password")
+	}
+	if input.SessionID != nil {
+		fields = append(fields, "session_id")
+	}
+	if input.SessionExpiresAt != nil {
+		fields = append(fields, "session_expires_at")
+	}
+	if input.Status != nil {
+		fields = append(fields, "status")
+	}
+	if input.Note != nil {
+		fields = append(fields, "note")
+	}
+	return fields
+}
+
+func (h *Handler) logDetail(r *http.Request, action, targetID, targetLabel, summary string, details any) {
+	if h.audit == nil {
+		return
+	}
+	session, _ := auth.SessionFromContext(r.Context())
+	entry := audit.Entry{
+		AdminID: session.AdminID, Action: action, TargetKind: "dreamina",
+		TargetID: targetID, TargetLabel: targetLabel, Summary: summary,
+		Details:   audit.MarshalDetails(details),
+		RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr,
+	}
+	if err := h.audit.Log(r.Context(), entry); err != nil {
+		httpserver.Logger(r.Context()).Error("record account audit", "action", action, "target_id", targetID, "error", err)
+	}
+}

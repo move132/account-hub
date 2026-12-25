@@ -56,7 +56,19 @@ func (h *ContentHandler) DeleteFiles(w http.ResponseWriter, r *http.Request) {
 	message := fmt.Sprintf("已删除 %d 张图片，%d 张未删除或待确认", result.DeletedCount, result.FailureCount)
 	if h.audit != nil {
 		session, _ := auth.SessionFromContext(r.Context())
-		if err := h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "token_library_delete", TargetKind: "token", TargetID: id, Summary: message, RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr}); err != nil {
+		fileNames := make([]string, 0, len(input.Files))
+		for _, file := range input.Files {
+			if name := strings.TrimSpace(file.FileName); name != "" {
+				fileNames = append(fileNames, name)
+			}
+		}
+		details := audit.MarshalDetails(map[string]any{
+			"deleted_count": result.DeletedCount,
+			"failure_count": result.FailureCount,
+			"files":         fileNames,
+		})
+		targetLabel := h.service.TargetLabel(r.Context(), id)
+		if err := h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: "token_library_delete", TargetKind: "token", TargetID: id, TargetLabel: targetLabel, Summary: message, Details: details, RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr}); err != nil {
 			httpserver.Logger(r.Context()).Error("record content deletion audit", "token_id", id, "error", err)
 		}
 	}

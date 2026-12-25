@@ -62,7 +62,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		handleError(w, r, err, "创建即梦账号失败")
 		return
 	}
-	h.log(r, "dreamina_create", item.ID, "创建即梦账号")
+	h.logDetail(r, "dreamina_create", item.ID, dreaminaAuditLabel(item), dreaminaAuditSummary("创建即梦账号", item), dreaminaAuditDetails(item, nil))
 	httpserver.Write(w, http.StatusCreated, map[string]any{"account": item}, "创建成功")
 }
 
@@ -112,17 +112,18 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		handleError(w, r, err, "更新即梦账号失败")
 		return
 	}
-	h.log(r, "dreamina_update", item.ID, "更新即梦账号")
+	h.logDetail(r, "dreamina_update", item.ID, dreaminaAuditLabel(item), dreaminaAuditSummary("更新即梦账号", item), dreaminaAuditDetails(item, map[string]any{"updated_fields": updatedDreaminaFields(input)}))
 	httpserver.Write(w, http.StatusOK, map[string]any{"account": item}, "更新成功")
 }
 
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := h.service.Delete(r.Context(), id); err != nil {
+	deleted, err := h.service.DeleteReturning(r.Context(), id)
+	if err != nil {
 		handleError(w, r, err, "删除即梦账号失败")
 		return
 	}
-	h.log(r, "dreamina_delete", id, "删除即梦账号")
+	h.logDetail(r, "dreamina_delete", deleted.ID, dreaminaAuditLabel(deleted), dreaminaAuditSummary("删除即梦账号", deleted), dreaminaAuditDetails(deleted, nil))
 	httpserver.Write(w, http.StatusOK, nil, "删除成功")
 }
 
@@ -143,12 +144,13 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 	h.recordJob(r, "check", item, startedAt, err)
 	if err != nil {
 		if item.ID != "" {
-			h.log(r, "dreamina_check", id, fmt.Sprintf("检查即梦账号失败（%s）", ErrorCode(err)))
+			h.logDetail(r, "dreamina_check", id, dreaminaAuditLabel(item), fmt.Sprintf("%s（%s）", dreaminaAuditSummary("检查即梦账号失败", item), ErrorCode(err)),
+				dreaminaAuditDetails(item, map[string]any{"error_code": ErrorCode(err), "error_message": err.Error()}))
 		}
 		handleUpstreamError(w, r, err, "即梦账号检查失败")
 		return
 	}
-	h.log(r, "dreamina_check", id, "检查即梦账号")
+	h.logDetail(r, "dreamina_check", id, dreaminaAuditLabel(item), dreaminaAuditSummary("检查即梦账号", item), dreaminaAuditDetails(item, nil))
 	httpserver.Write(w, http.StatusOK, map[string]any{"account": item, "credit": security.Redact(credit.Raw)}, "检查成功")
 }
 
@@ -169,12 +171,13 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 	h.recordJob(r, "refresh", item, startedAt, err)
 	if err != nil {
 		if item.ID != "" {
-			h.log(r, "dreamina_refresh", id, fmt.Sprintf("刷新即梦 Session 失败（%s）", ErrorCode(err)))
+			h.logDetail(r, "dreamina_refresh", id, dreaminaAuditLabel(item), fmt.Sprintf("%s（%s）", dreaminaAuditSummary("刷新即梦 Session 失败", item), ErrorCode(err)),
+				dreaminaAuditDetails(item, map[string]any{"error_code": ErrorCode(err), "error_message": err.Error()}))
 		}
 		handleUpstreamError(w, r, err, "刷新即梦 Session 失败")
 		return
 	}
-	h.log(r, "dreamina_refresh", id, "刷新即梦 Session")
+	h.logDetail(r, "dreamina_refresh", id, dreaminaAuditLabel(item), dreaminaAuditSummary("刷新即梦 Session", item), dreaminaAuditDetails(item, nil))
 	httpserver.Write(w, http.StatusOK, map[string]any{"account": item}, "刷新成功")
 }
 
@@ -195,12 +198,13 @@ func (h *Handler) Credit(w http.ResponseWriter, r *http.Request) {
 	h.recordJob(r, "check", item, startedAt, err)
 	if err != nil {
 		if item.ID != "" {
-			h.log(r, "dreamina_credit", id, fmt.Sprintf("查询即梦积分失败（%s）", ErrorCode(err)))
+			h.logDetail(r, "dreamina_credit", id, dreaminaAuditLabel(item), fmt.Sprintf("%s（%s）", dreaminaAuditSummary("查询即梦积分失败", item), ErrorCode(err)),
+				dreaminaAuditDetails(item, map[string]any{"error_code": ErrorCode(err), "error_message": err.Error()}))
 		}
 		handleUpstreamError(w, r, err, "查询积分失败")
 		return
 	}
-	h.log(r, "dreamina_credit", id, "查询即梦积分")
+	h.logDetail(r, "dreamina_credit", id, dreaminaAuditLabel(item), dreaminaAuditSummary("查询即梦积分", item), dreaminaAuditDetails(item, nil))
 	httpserver.Write(w, http.StatusOK, map[string]any{"balance": credit.Balance, "upstream": security.Redact(credit.Raw)}, "查询成功")
 }
 
@@ -344,13 +348,7 @@ func handleUpstreamError(w http.ResponseWriter, r *http.Request, err error, mess
 }
 
 func (h *Handler) log(r *http.Request, action, targetID, summary string) {
-	if h.audit == nil {
-		return
-	}
-	session, _ := auth.SessionFromContext(r.Context())
-	if err := h.audit.Log(r.Context(), audit.Entry{AdminID: session.AdminID, Action: action, TargetKind: "dreamina", TargetID: targetID, Summary: summary, RequestID: httpserver.RequestID(r.Context()), RemoteAddr: r.RemoteAddr}); err != nil {
-		httpserver.Logger(r.Context()).Error("record account audit", "action", action, "target_id", targetID, "error", err)
-	}
+	h.logDetail(r, action, targetID, "", summary, nil)
 }
 
 func (h *Handler) beginJob(ctx context.Context, action, targetID string) (func(), error) {

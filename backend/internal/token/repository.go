@@ -140,15 +140,12 @@ func (r *Repository) Update(ctx context.Context, id string, input UpdateInput) (
 }
 
 func (r *Repository) Delete(ctx context.Context, id string) error {
-	result, err := r.db.ExecContext(ctx, "DELETE FROM tokens WHERE id = ?", id)
-	if err != nil {
-		return err
-	}
-	changed, _ := result.RowsAffected()
-	if changed == 0 {
-		return ErrNotFound
-	}
-	return nil
+	_, err := r.DeleteReturning(ctx, id)
+	return err
+}
+
+func (r *Repository) DeleteReturning(ctx context.Context, id string) (Record, error) {
+	return scanRecord(r.db.QueryRowContext(ctx, "DELETE FROM tokens WHERE id = ? RETURNING "+tokenColumns, id))
 }
 
 func (r *Repository) Attempts(ctx context.Context, tokenID string, page, pageSize int) ([]Attempt, int, int, error) {

@@ -109,15 +109,12 @@ func (r *Repository) Update(ctx context.Context, id string, input UpdateInput) (
 }
 
 func (r *Repository) Delete(ctx context.Context, id string) error {
-	result, err := r.db.ExecContext(ctx, "DELETE FROM dreamina_accounts WHERE id = ?", id)
-	if err != nil {
-		return err
-	}
-	changed, _ := result.RowsAffected()
-	if changed == 0 {
-		return ErrNotFound
-	}
-	return nil
+	_, err := r.DeleteReturning(ctx, id)
+	return err
+}
+
+func (r *Repository) DeleteReturning(ctx context.Context, id string) (Record, error) {
+	return scanRecord(r.db.QueryRowContext(ctx, "DELETE FROM dreamina_accounts WHERE id = ? RETURNING "+accountColumns, id))
 }
 
 func (r *Repository) Attempts(ctx context.Context, accountID string, page, pageSize int) ([]Attempt, int, int, error) {

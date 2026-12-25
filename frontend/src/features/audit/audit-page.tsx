@@ -1,11 +1,13 @@
 import { useCallback, useLayoutEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import Eye from "lucide-react/dist/esm/icons/eye.mjs";
 import {
   Badge,
   Button,
   Card,
   DataTable,
   DatePicker,
+  IconButton,
   Input,
   LoadingPanel,
   PageHeader,
@@ -21,6 +23,7 @@ import { parsePageSize } from "@/lib/pagination";
 import { auditActionLabel, auditTargetKindOptions, getAuditActionOptions, targetKindLabel } from "@/lib/status";
 import { useToast } from "@/providers/toast-provider";
 import { createAuditQuery, type AuditEntry, type AuditPageData } from "./api";
+import { AuditDetailDialog } from "./components/audit-detail-dialog";
 
 type AuditFilterKey = "page" | "page_size" | "search" | "target_kind" | "action" | "start_date" | "end_date";
 
@@ -31,46 +34,80 @@ function toDateBoundaryMs(value: string, endOfDay: boolean): number | undefined 
   return endOfDay ? start.add(1, "day").valueOf() - 1 : start.valueOf();
 }
 
-const columns: Array<Column<AuditEntry>> = [
-  {
-    key: "action",
-    header: "操作",
-    render: (entry) => (
-      <div>
-        <p className="font-medium">{entry.summary}</p>
-        <p className="mt-1 font-mono text-xs text-app-subtle">{auditActionLabel(entry.action)}</p>
-        {entry.api_key_id && (
-          <p className="mt-1 break-all font-mono text-xs text-app-subtle">API Key：{entry.api_key_id}</p>
-        )}
-      </div>
-    ),
-  },
-  {
-    key: "target",
-    header: "目标",
-    render: (entry) => (
-      <div className="flex gap-1">
-        <Badge tone="success">{targetKindLabel(entry.target_kind)}</Badge>
-        <span className="mt-1 max-w-60 truncate font-mono text-xs text-app-subtle">{entry.target_id || ""}</span>
-      </div>
-    ),
-  },
-  {
-    key: "request",
-    header: "请求",
-    render: (entry) => (
-      <div className="font-mono text-xs text-app-subtle">
-        <p>{entry.request_id}</p>
-        <p className="mt-1">{entry.remote_addr}</p>
-      </div>
-    ),
-  },
-  {
-    key: "time",
-    header: "时间",
-    render: (entry) => <span className="text-xs text-app-subtle">{formatDateTime(entry.created_at)}</span>,
-  },
-];
+function buildColumns(onInspect: (entry: AuditEntry) => void): Array<Column<AuditEntry>> {
+  return [
+    {
+      key: "action",
+      header: "操作",
+      render: (entry) => (
+        <div className="min-w-0 max-w-md">
+         
+          <span className="line-clamp-2 break-all">{entry.summary}</span>
+          <p className="mt-1 font-mono text-xs text-app-subtle">
+            <Badge tone="success"> {auditActionLabel(entry.action)}</Badge>
+          </p>
+          {entry.api_key_id && (
+            <p className="mt-1 break-all font-mono text-xs text-app-subtle">
+              API Key：{entry.api_key_name ? `${entry.api_key_name} (${entry.api_key_id})` : entry.api_key_id}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "target",
+      header: "目标",
+      render: (entry) => (
+        <div className="min-w-0 max-w-64">
+          <div className="flex items-center gap-1.5">
+            {entry.target_label ? (
+              <span className="truncate text-xs font-medium text-app-foreground" title={entry.target_label}>
+                {entry.target_label}
+              </span>
+            ) : entry.target_id ? (
+              <span className="truncate font-mono text-xs text-app-subtle" title={entry.target_id}>
+                {entry.target_id}
+              </span>
+            ) : null}
+            <Badge tone="success">{targetKindLabel(entry.target_kind)}</Badge>
+          </div>
+          {entry.target_label && entry.target_id && entry.target_id !== entry.target_label && (
+            <p className="mt-1 truncate font-mono text-xs text-app-subtle" title={entry.target_id}>
+              {entry.target_id}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "request",
+      header: "请求",
+      render: (entry) => (
+        <div className="font-mono text-xs text-app-subtle">
+          <p>{entry.request_id}</p>
+          <p className="mt-1">{entry.remote_addr}</p>
+        </div>
+      ),
+    },
+    {
+      key: "time",
+      header: "时间",
+      render: (entry) => <span className="whitespace-nowrap text-xs text-app-subtle">{formatDateTime(entry.created_at)}</span>,
+    },
+    {
+      key: "details",
+      header: "详情",
+      className: "w-16 text-center",
+      render: (entry) => (
+        <div className="flex justify-center">
+          <IconButton aria-label="查看详情" title="查看详情" onClick={() => onInspect(entry)}>
+            <Eye aria-hidden="true" />
+          </IconButton>
+        </div>
+      ),
+    },
+  ];
+}
 
 export function AuditPage() {
   const [params, setParams] = useSearchParams();
@@ -91,7 +128,9 @@ export function AuditPage() {
   const [result, setResult] = useState<AuditPageData | null>(null);
   const { items = [], total = 0, total_pages: totalPages = 0 } = result ?? {};
   const [loading, setLoading] = useState(true);
+  const [detail, setDetail] = useState<AuditEntry | null>(null);
   const { notify } = useToast();
+  const columns = useMemo(() => buildColumns(setDetail), []);
 
   const updateParam = useCallback(
     (key: AuditFilterKey, value: string) => {
@@ -160,7 +199,7 @@ export function AuditPage() {
             autoComplete="off"
             spellCheck={false}
             className="max-w-sm"
-            placeholder="搜索摘要、目标 ID、请求 ID 或来源地址…"
+            placeholder="搜索摘要、账号、目标 ID、请求 ID 或来源地址…"
             value={searchInput}
             onChange={(event) => updateParam("search", event.target.value)}
           />
@@ -220,6 +259,7 @@ export function AuditPage() {
           onPageChange={(value) => updateParam("page", String(value))}
         />
       </Card>
+      {detail && <AuditDetailDialog key={detail.id} initialEntry={detail} onClose={() => setDetail(null)} />}
     </>
   );
 }

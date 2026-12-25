@@ -200,6 +200,11 @@ func validateOptionalLengths(input UpdateInput) error {
 
 func (s *Service) Delete(ctx context.Context, id string) error { return s.repository.Delete(ctx, id) }
 
+func (s *Service) DeleteReturning(ctx context.Context, id string) (View, error) {
+	record, err := s.repository.DeleteReturning(ctx, id)
+	return ToView(record), err
+}
+
 func (s *Service) newAttempt(ctx context.Context, record Record, operation string) (Attempt, error) {
 	id, err := security.RandomID("da")
 	if err != nil {
